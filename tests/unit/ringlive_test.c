@@ -310,8 +310,12 @@ int main(void)
     snprintf(tab, sizeof tab, "%s/led_mute_ring_config.json", dir);
     setenv("HASSMIC_LED_ROOT", empty, 1); setenv("HASSMIC_LED_TABLE", "/nonexistent/led-table.json", 1);
     check(ringlive_start(hold_fn, level_fn, changed_fn) == -1, "no table, not even root's copy: no live ring");
+    char broken[360];
+    snprintf(broken, sizeof broken, "%s/led_mute_ring_config.json", empty);
+    put(broken, "{");
     setenv("HASSMIC_LED_TABLE", tab, 1);
-    check(ringlive_start(hold_fn, level_fn, changed_fn) == 0, "started after a reboot (the table from root's copy)");
+    check(ringlive_start(hold_fn, level_fn, changed_fn) == 0, "started with a truncated stock table and a good copy");
+    unlink(broken);
     setenv("HASSMIC_LED_ROOT", dir, 1);
     get(t, sizeof t);
     check(!strcmp(t, left) && access(marker, F_OK), "  the last boot's picture: the ring left as it is (the chip was redrawn), the marker gone");

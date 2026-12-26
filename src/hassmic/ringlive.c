@@ -872,9 +872,18 @@ int ringlive_start(int (*hold)(void), int (*level)(void), void (*changed)(void))
             why = "the ring's frame is not 12 x RRGGBB as measured";
     }
     /* 256 kB: the Echo Dot 4's holds a set of tables per LED driver, 119 kB (laser's 22) */
-    if (!why && (!((js = slurp(table, 1 << 18, &n)) || (js = slurp(copy, 1 << 18, &n))) || ringlive_table(js, n, led_chip[0] ? led_chip : NULL, capcolor(), pwm)))
+    if (!why) {
+        const char *paths[] = { table, copy };
+        int color = capcolor();
         why = "no brightness table (led_mute_ring_config.json, or root's copy of it)";
-    free(js);
+        for (int i = 0; i < 2; i++) {
+            js = slurp(paths[i], 1 << 18, &n);
+            if (!js) continue;
+            int valid = !ringlive_table(js, n, led_chip[0] ? led_chip : NULL, color, pwm);
+            free(js);
+            if (valid) { why = NULL; break; }
+        }
+    }
     if (why) { fprintf(stderr, "light ring live: not here: %s\n", why); return -1; }
     int cc = capcolor();
     fprintf(stderr, "light ring live: %s, %d LEDs%s, at most %02X at level 100 (cap colour %d)\n", frame_path, leds,
