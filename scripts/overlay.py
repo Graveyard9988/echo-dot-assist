@@ -4,7 +4,7 @@
   overlay.py pack BUNDLE OUT.zip [UPDATE_PUB]    OUT.zip = what `firebreak unlock --device <codename> --overlay OUT.zip`
                                                  bakes into the rooted system image it builds on the computer
 
-The models firebreak roots (device.conf LAYER=1: the Echo Dot 5, `cannoli`, the Echo Dot 4, `brownie`, which has
+The models firebreak roots (device.conf LAYER=1: the Echo Dot 5, `cannoli`, the Dot 5 with clock (`cheesecake`), the Echo Dot 4, `brownie`, which has
 cannoli's storage and boot chain, the Echo 4, `laser`, on eMMC, and the Echo Dot 4 with clock, `ganache`, brownie's
 platform with the clock display, whose route in gamer-firebreak is to come) are rooted with nothing to build (firebreak,
 devices/<codename>/README.md): firebreak takes Amazon's stock system image, makes the edits the OS builder made, and

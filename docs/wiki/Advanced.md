@@ -144,7 +144,7 @@ Home Assistant shows the Echo's firmware as, for example, "2026.12.03.091530 (ES
 ## Echo Dot 5 development
 
 The Echo Dot 5 (cannoli) is installed by hand, not by the guided setup: gamer-firebreak, Gamer92000's unofficial fork of [firebreak](https://github.com/bboe/firebreak), roots it with this project's
-layer baked in, as [its page](../../devices/cannoli/README.md) says. The Echo Dot 4, the Echo Dot 4 with clock and the Echo 4 go the same way
+layer baked in, as [its page](../../devices/cannoli/README.md) says. The Echo Dot 5 with clock, the Echo Dot 4, the Echo Dot 4 with clock and the Echo 4 go the same way
 from their pages ([Echo Dot 4](../../devices/brownie/README.md), [Echo Dot 4 with clock](../../devices/ganache/README.md), [Echo 4](../../devices/laser/README.md)). The work
 still open on them is tracked in [PLAN.md](../../PLAN.md).
 

@@ -50,6 +50,9 @@ struct board {
     const char *light_sensor[3];    /* files the stock light sensor HAL reads lux from, first that opens; {NULL}: none.  "tcs3400:<dir>": raw channels of
                                        a TCS3400 under <dir>/input*, main.c lux_tcs3400.  "tsl2540:<i2c dir>": a TSL2540's
                                        iio:device* there, calibrated from idme, main.c lux_tsl2540 */
+    const char *light_sensor_adc;  /* raw hexadecimal ADC output when calibrated lux is unavailable */
+    void (*led_brightness_start)(void);
+    int (*led_auto_level)(void);   /* applied level in percent, or -1 if unavailable */
     int volume_steps;               /* volume_step-NN animations of ledcontroller */
     /* LEDs the light really shows, where that is fewer than stock's animations draw (12): 1 = one RGB LED that shows the
      * first of each frame (the Echo Input's LP5562): nothing turned towards the talker, no LED's own layer (ring.c).
@@ -70,6 +73,11 @@ struct board {
      * ring_led_color then has a %s for the name before its %d, the first whose LED 0 is there is the one, and the
      * brightness file's tables are that driver's (ringlive.c).  NULL: ring_led_color names one */
     const char *const *ring_led_chips;
+    /* The clock display (the Dot 5 with clock's LED matrix, display.h): the three AW21036 chips' frame and brightness
+     * files, left, middle and right block in that order, root's main.sh display_frame() gave the daemon them (device.conf
+     * DISPLAY_FRAME).  {NULL}: the model has no display, display_none.c links (no settings, no entities) */
+    const char *const *display_frame;
+    const char *const *display_bright;
     /* The speaker's volume curve: dB under volume 100 at volumes 0..100, each `at` above the last (tests/unit/volcurve_test.c
      * checks it: the same one twice divides by 0), {-1} after the last (volcurve.c: separate volumes turn each kind down
      * by it, even volume steps put the mixer on its points).  Required, never NULL: every model has its own, measured on
@@ -101,6 +109,8 @@ struct board {
      * 70 ms stands in (the Dot 3's, 2026-09-21, from the model before it followed the count), so such a model plays a
      * fixed amount off (its own count's share: on the Dot 5 25 ms) until someone measures it; PLAN.md lists them */
     int music_latency_ms;
+    int round_px;           /* a round display of this diameter (px, w = h): the light band follows its lower edge as an arc (ring_band.c); 0: rectangular */
+    int cold_slack_ms;      /* extra wait for the first sound after a long idle: the HAL opens its output lazily (rook: 2500); 0 none */
     /* audio_mixer.c: the mixer's micHfp carries the front end's call path ("Voice" in AFE.cfg: echo canceller, residual
      * echo suppressor, noise reduction, AGC) while a Voip stream is open, measured on this model; a call then sends it
      * (call.c), always: no setting (2026-11-26, the maintainer: no reason ever to send the assistant's instead).

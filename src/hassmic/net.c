@@ -1,6 +1,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE                     /* getresgid on glibc */
 #endif
+#include "compat.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <ifaddrs.h>

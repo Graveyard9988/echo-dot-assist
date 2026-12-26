@@ -1,10 +1,17 @@
 #!/system/bin/sh
 # Revert alexa-off.sh without rebooting.
 . "${0%/*}/device.conf" || exit 1
+# Models without toybox (rook, Android 5.1): ensure bundled applets are on PATH even when invoked outside main.sh.
+case ":$PATH:" in *:/data/local/hassmic/tb:*) ;; *)
+    if [ -x "${0%/*}/toybox" ]; then
+        _tb=/data/local/hassmic/tb; mkdir -p "$_tb"
+        for _a in $("${0%/*}/toybox"); do [ -e /system/bin/$_a ] || [ -e /system/xbin/$_a ] || ln -sf "${0%/*}/toybox" "$_tb/$_a"; done
+        PATH=$PATH:$_tb
+    fi;; esac
 pkill hassmic; pkill mixcap; pkill mixplay
 rm -f /data/misc/avahi/services/hassmic.service /data/misc/avahi/services/hassmic-plugin-*.service
 command -v ledctrl > /dev/null && ledctrl -c
-for s in $UPDATE_SERVICES $BT_SERVICE $CLOCK_SERVICE; do start $s; done
+for s in $UPDATE_SERVICES $BT_SERVICE $CLOCK_SERVICE $DISPLAY_SERVICE; do start $s; done
 [ -n "$ALEXA_PROP" ] && setprop $ALEXA_PROP 1     # init trigger starts the Alexa services ($ALEXA_SERVICES)
 # Alexa's apps that alexa-off.sh disabled (checkers).  "keep-updates": all but the updater (MODE=stock-online)
 DISABLED=/data/local/hassmic/alexa-disabled

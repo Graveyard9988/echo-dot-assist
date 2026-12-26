@@ -4442,7 +4442,7 @@ Run in this order. Each step says what it proves.
       first, 2026-12-06 in its own micRaw, flattened above 50 and put even steps' 90 at mixer 50, 20 dB down, issue
       #388).
       Still the stand-in: donut, radar (mixer: a tone in micRaw per volume), crown, cronos, athena,
-      cupcake (tools/vol-curve.py; cupcake through a speaker on its line out), cannoli.
+      cupcake (tools/vol-curve.py; cupcake through a speaker on its line out), cannoli, cheesecake.
       Laser needed a path of its own: its own micRaw is not free to mixcap and a bare mixplay never drives its speaker
       (the mixer only runs the output while hassmic itself plays), so a dev-build tone hook played a multitone on
       hassmic's TTS/Music stream and an Echo Dot 2 ~10 cm away recorded it (micRaw), volume stepped with the keypad.
@@ -4725,6 +4725,27 @@ Run in this order. Each step says what it proves.
       1280 x 800 at rotation 1 (`user_rotation`; `ro.sf.hwrotation` 90 only MediaTek's hwcomposer and magd read, below
       Android: the band laid out by DisplayInfo was right), FocalTech touch; the layout
       drawn at 1280 x 774 by uishot (docs/re-crown.md "Screen UI").  Not yet on the Echo.
+- [~] Echo Spot 1st gen (`rook`, 2026-11-20; issue #69).  MT8163 with Android 5.1.1 (API 22), Fire OS 5.5.6.9
+      (304.6.9.0_user_690918120, LVY48F on every 5.5.x build: `ro.build.version.incremental` and `probe.md5` tell them apart),
+      aarch64 3.18.19 kernel under a 32-bit userland, Broadcom Wi-Fi/Bluetooth, round 480x480 screen, OpenSL ES audio (as
+      checkers; the front end in the audio HAL), no ring and no action button (the light band; volume keys on `keys`, mute
+      = KEY_POWER on `mtk-kpd` with the latch `privacy_state`).  `devices/rook/` from crown's; stubs byte-identical, in CI.
+      Android 5.1 differences: init reads rc files from the boot ramdisk only (`RAMDISK_RC`: `mkbootroot.py --init-rc`
+      appends `hassmic.rc` to `init.rook.rc`), binder numbers of API 22 (`audio_android.c`), a toolbox without sed, tr, cut,
+      head, tail, wc, pkill, pidof, timeout, awk (our toybox 0.8.4, `tools/toybox.sh`, on `main.sh`'s PATH), no
+      getifaddrs/if_nameindex/open_memstream (`compat.c`).  Installed on a real Spot: boots in 40-50 s, adb root, SELinux
+      enforcing, HA (ESPHome, encrypted), wake word, TTS, volume, mute; Amazon's OOBE kept off by `pm disable` (it ignores the
+      provisioning flags), Settings' boot dialog stopped, the Wi-Fi bounce stopped (`smartconn_status`).
+      System UI and tcomm are taken off /system (STOCK_APPS_OUT): both crash at
+      boot/10 min without Alexa's client and pm disable does not hold persistent apps; "System UI has stopped" and "Amazon
+      Communication Services has stopped" dialogs, whose buttons the band's rows hid.  The band is an arc on the round glass
+      (board.round_px, ring_band.c arc_frame, 40 rows default).  Android 5.1's ls -l has no link count column: the root
+      helpers' hard-link checks use stat (toybox).  The newer Alexa model (DETECTION_AUXILIARY) does not load on this libpryon.
+      Open: a segfault twice right after the first model install (whisper/aed copied, no backtrace: debuggerd failed to attach;
+      stable since), the policy tool needs a modern bionic linker (rook's lacks DT_GNU_HASH: SEPOLICY_ROOTFS borrows another
+      model's), `--uninstall` untried on the unit,
+      volume curve (the Dot 2's), light sensor, speaker gain, Bluetooth (no /dev/stpbt; ttyMT1), Wi-Fi motion (Broadcom),
+      DHA token for "Download from Amazon", Amazon's wake sound, arbitration with other Echos.
 - [~] Echo Show: speech on screen (2026-11-03, PR #104 by taucher4000).  What was said, the reply and the timers, as
       stock's Alexa screens and Kiosk Satellite show them.  The PR's first form drew with stb_truetype in hassmic and
       showed it through a second ringbar.dex in a text mode, one layer over the screen UI's (drawer and music under the
@@ -7994,7 +8015,7 @@ IKCONFIG in it: MODVERSIONS, OVERLAY_FS=y, UBIFS, SQUASHFS), the MT7663 behind b
       stock modules'; `devices/brownie/Module.symvers` by `tools/kcrc.py --check` over every stock module and the
       boot image: laser's CRCs but `kallsyms_lookup_name` EXPORT_SYMBOL_GPL; every CRC the module carries is the
       kernel's.
-- [x] **The layer for any model gamer-firebreak roots.**  `device.conf` `LAYER=1` (cannoli, brownie, laser); `scripts/overlay.py`
+- [x] **The layer for any model gamer-firebreak roots.**  `device.conf` `LAYER=1` (cannoli, cheesecake, brownie, laser); `scripts/overlay.py`
       takes the model from the bundle's device.conf (PRODUCT, and LAYER=1 there) and packs
       `devices/<codename>/sepolicy.rules` as `<codename>.rules`; CI builds and publishes
       `hassmic-<codename>-overlay.zip` for each, `scripts/content-id.sh` hashes the layer where there is one;
@@ -8157,6 +8178,27 @@ ganache's init files.
       buttons and the mute switch in use, the live ring on the driver fitted, the speaker gain's ceiling, push updates,
       adb over Wi-Fi, the rollback, Amazon downloads, guided setup, `stock` and the other five builds.
 
+
+## Hybrid Gemini Live API (dual wake word routing)
+
+- [x] **Client (`src/hassmic/gemini.h`, `src/hassmic/gemini.c`).** Connects lazily over WebSocket (`BidiGenerateContent`)
+      using `ws_connect_tls_hdr()` / `ws_connect_hdr()` (`src/hassmic/ws.c`: custom headers, 2048-byte upgrade buffer,
+      truncation check, default port omitted from `Host:`). API key sent via `x-goog-api-key` header, stored in
+      `state/gemini` (`0600`), wiped on update/stop, never logged or returned in JSON. 4 s PCM ring buffer during
+      setup, 120 s warm idle session, `realtimeInput.audio`, `audioStreamEnd`, 24 kHz PCM playback, `interrupted`
+      flush, `turnComplete`, `goAway`, `log_private()` transcripts.
+- [x] **Core routing (`src/hassmic/main.c`).** Wake word slot assigned to Gemini (default slot 1) skips HA
+      arbitration and runs even without an active HA link; the other slot continues to use `proto_esphome` /
+      `proto_wyoming` unchanged. Added `HASSMIC_FAKE_WAKE_SLOT` for host testing.
+- [x] **Settings API and UI (`src/hassmic/web.c`, `web/app.js`).** `/api/state` exposes `gemini` status (boolean
+      `key` only); signed `POST /api/gemini` unseals the API key (`unseal()`). Added the **Gemini Live** card on the
+      **Wake word** page and search index.
+- [x] **PC test (`tests/fake_gemini.py`).** Stdlib mock WebSocket server verifies slot 1 routes to Gemini, slot 0 does
+      not, `x-goog-api-key` is in headers (not URL), `setup` matches config, 16 kHz PCM uploads, 24 kHz PCM writes to
+      `HASSMIC_PLAY`, `/api/state` returns `401` unauthenticated, and the key never appears in logs.
+- [ ] **(device) On a real Echo.** Cross-build with NDK r21e (`STUBS=1` or firmware), test TLS 1.3 handshake against
+      `generativelanguage.googleapis.com`, verify authenticated `POST /api/gemini` from an approved browser, and check
+      room echo cancellation / turn-taking with two active wake words.
 ## The reset by the button switched off (issue #429, 2026-12-25)
 
 - [x] Setting `button_reset` (on; not on the Shows): buttons.c gives no hold stages with it off.  Amazon's 21 s reset:
@@ -8178,3 +8220,15 @@ ganache's init files.
       the switch, once 58 s after a power cycle (stopped at 17 s).  The second, from logcat: acebuttond sent `hold` at 5 s
       and `holdFr` at 21 s, let go after ~32 s; no warning, no reset, no reboot, `fr_service` never started.
 - [ ] Whether anything on donut or biscuit misses the neo services over days.
+
+## Cheesecake port — 2026-12-07
+
+See `devices/cheesecake/README.md`.  The Echo Dot 5 with clock (C4E8S3): cannoli's platform, storage and boot chain
+(`INSTALL=cannoli-ubi`, the layer) on Fire OS 8888, with a display of 107 dots on three AW21036 chips.
+
+- [x] **On a clock Dot** (2026-12-07): voice, Home Assistant, the settings page, push updates, adb over Wi-Fi, the
+      display mapped dot by dot and drawn by `display.c`.  Two more owners report it running (PR #322).
+- [ ] **The released layer** (`hassmic-cheesecake-overlay.zip`) put on a clock Dot by `firebreak unlock --device cheesecake
+      --overlay`.
+- [ ] **Not measured:** the volume curve (the Dot 2's stands in), Sendspin's latency (cannoli's value), Wi-Fi motion's
+      module loaded on the Echo.

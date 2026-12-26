@@ -20,6 +20,13 @@ SYS=${HASSMIC_SYS:-/system/hassmic}
 OTA=/data/local/hassmic/ota
 CONF=/data/local/hassmic/hassmic.conf
 LOG=/data/local/hassmic/boot.log
+# A model whose Android has no toybox (rook, Android 5.1) ships ours (tools/toybox.sh): the applets the system lacks go on
+# PATH, after the system's own, so nothing that exists changes
+if [ -x $D/toybox ]; then
+    TB=/data/local/hassmic/tb; mkdir -p $TB
+    for a in $($D/toybox); do [ -e /system/bin/$a ] || [ -e /system/xbin/$a ] || ln -sf $D/toybox $TB/$a; done
+    PATH=$PATH:$TB
+fi
 # Every line of the log starts with when it was written (src/hassmic/clock.c says why): UTC once the clock was set from
 # Home Assistant since boot (property hassmic.clock.synced, set below), else seconds since boot.  hassmic stamps its own
 # lines; say for single lines from here, stamped for what a long-running piece writes.  Not for what goes on a pipe
@@ -125,11 +132,13 @@ fwcheck() {
 # itself (Wi-Fi, the address) is counted like any other that cuts the Echo off; three excused boots in a row at most
 # (ROLLBACK/excused, back to 0 when reached), so one that was reached once and loses the network later still steps
 # back; and only this script excuses, so a main.sh that is broken never does.
+# toybox/Linux ifconfig: "inet addr:1.2.3.4"; Android 5.1 toolbox (rook): "wlan0: ip 1.2.3.4 mask ..." (0.0.0.0 when down)
+ifip() { ifconfig "${1:-${WLAN:-wlan0}}" 2>/dev/null | sed -n -e 's/.*inet addr:\([0-9.]*\).*/\1/p' -e '/^[^:]*: ip 0\.0\.0\.0 /d' -e 's/^[^:]*: ip \([0-9.]*\) .*/\1/p'; }
 reached= excused= had_addr= reach_from=
 reach_check() {
     [ -n "$ROLLBACK" ] && [ -z "$reached" ] && [ -d "$ROLLBACK" ] && [ ! -L "$ROLLBACK" ] || return 0
     up=$(cut -d. -f1 /proc/uptime); reach_from=${reach_from:-$up}
-    ifconfig ${WLAN:-wlan0} 2>/dev/null | grep -q "inet addr:" && had_addr=1
+    [ -n "$(ifip)" ] && had_addr=1
     v=$(cat $D/VERSION 2>/dev/null)
     if [ -z "$excused" ] && [ -n "$v" ] && grep -qxF "$v" $ROLLBACK/reached 2>/dev/null; then
         why=
@@ -219,11 +228,11 @@ take() {
     local t=$TAKEN.$1
     [ -e /data/local/hassmic/state/$1 ] || [ -L /data/local/hassmic/state/$1 ] || return 1
     rm -rf $t; mv -f /data/local/hassmic/state/$1 $t 2>/dev/null || return 1      # rm -rf: never follows a link
-    if [ -f $t ] && [ ! -L $t ] && set -- $(ls -ld $t 2>/dev/null) && [ "$2" = 1 ]; then echo $t; return 0; fi
+    if [ -f $t ] && [ ! -L $t ] && [ "$(stat -c %h $t 2>/dev/null || { set -- $(ls -ld $t 2>/dev/null); echo $2; })" = 1 ]; then echo $t; return 0; fi
     rm -rf $t; return 1
 }
 clock_set() {
-    local t= at= src= up now was d a first ds c who
+    local t= at= src= up now was d a first ds c who arg
     c=$(take clock) || return 0
     read -r t at src < $c; rm -f $c
     read -r up _ < /proc/uptime
@@ -236,7 +245,10 @@ clock_set() {
     ds=$(( ${up%.*} - ${at%.*} ))                   # whole seconds since hassmic had the time
     if [ ${#at} -gt 12 ] || [ $ds -lt 0 ] || [ $ds -gt 600 ]; then echo "clock: the time from $who is stale, ignored"; return; fi
     now=$(( t + (ds * 100 + 1${up#*.} - 1${at#*.} + 50) / 100 )) was=$(date +%s)     # 1xx: centiseconds without octal
-    if ! date -u @$now > /dev/null 2>&1 || [ $(( $(date +%s) - now )) -gt 2 ]; then echo "clock: could not be set"; return; fi
+    # Android 5.1's toolbox date takes a bare epoch ("date -u 1767225600"), not "@epoch": with "@" its strtoumax()
+    # parses 0 and sets the clock to 1970-01-01 while exiting 0 (rook, PR #210).  toybox date (Android 6+) takes "@epoch".
+    arg=@$now; case "$(readlink /system/bin/date 2>/dev/null)" in *toolbox*) arg=$now;; esac
+    if ! date -u $arg > /dev/null 2>&1 || { d=$(( $(date +%s) - now )); [ $d -lt -2 ] || [ $d -gt 2 ]; }; then echo "clock: could not be set"; return; fi
     hwclock -w -u 2>/dev/null
     first=; [ "$(getprop hassmic.clock.synced)" = 1 ] || first=1
     setprop hassmic.clock.from $src                 # before .synced: hassmic reads "synced" first, then whose
@@ -326,6 +338,9 @@ avahi_start() {
         avahi_conf $conf $node > /data/misc/avahi/avahi-daemon.conf
         conf=/data/misc/avahi/avahi-daemon.conf
     fi
+    # avahi leaves an interface without IFF_MULTICAST alone, and Android 5.1's Broadcom Wi-Fi comes up without it (rook,
+    # 2026-11-20: <BROADCAST,UP,LOWER_UP>, no mDNS, Home Assistant never found the Echo): set again at every (re)start
+    [ -z "$WLAN" ] || ip link set $WLAN multicast on > /dev/null 2>&1
     stop avahi-daemon; pkill avahi-daemon
     while [ $i -lt 5 ] && pidof avahi-daemon > /dev/null; do sleep 1; i=$((i + 1)); done
     sleep 2
@@ -885,7 +900,7 @@ netwatch() {
             why=$(dd if=$f bs=60 count=1 2>/dev/null | tr -cd 'a-zA-Z0-9 '); rm -f $f
             [ -f $AVAHI_SVC ] && { echo "mDNS: announcing again (${why:-asked for}), avahi restarted"; avahi_start; }
         fi
-        if a=$(ifconfig $WLAN 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p'); [ -n "$a" ]; then
+        if a=$(ifip $WLAN); [ -n "$a" ]; then
             miss=0 nodhcp=0
             [ "$a" = "$addr" ] || { addr=$a; [ -f $D/wifi.sh ] && sh $D/wifi.sh status; }
             kmod
@@ -1410,6 +1425,36 @@ clock_frame() {
     else echo "clock: hassmic may write $n of the clock's files, $bad not"; fi
 }
 
+# The clock display's (the Dot 5 with clock, display.c): the same grant as the ring's, DISPLAY_FRAME its files (device.conf:
+# the three AW21036 chips' frame and brightness files).  Stock's displayd owns them and writes nothing while Alexa is off --
+# what hassmic draws held for hours beside it (2026-12-07) -- so it is left running; the files are the daemon's to write
+# Stock's displayd draws its own clock and, on the room going dark, blanks the display over ours
+# (BrightnessManager in its logcat, 2026-12-08).  Whatever starts it again -- the UX layer does -- it goes down
+# again while ours is the display's writer.  Only where ours is: device.conf DISPLAY_FRAME (display.c).
+displayd_watch() {
+    [ -n "$DISPLAY_FRAME" ] && [ -n "$DISPLAY_SERVICE" ] || return 0
+    while :; do
+        [ "$(getprop init.svc.$DISPLAY_SERVICE)" = running ] && stop $DISPLAY_SERVICE
+        sleep 20
+    done
+}
+
+display_frame() {
+    [ -n "$DISPLAY_FRAME" ] || return 0
+    local f n=0 bad=0
+    for f in $DISPLAY_FRAME; do
+        [ -f "$f" ] || { echo "clock display: $f is not there, left alone"; bad=$((bad + 1)); continue; }
+        case $(readlink -f "$f") in /sys/*) ;; *) echo "clock display: $f is not in sysfs, left alone"; bad=$((bad + 1)); continue;; esac
+        if $D/otatool chgrp $LED_GID "$f" && chmod 0664 "$f"; then n=$((n + 1))
+        else echo "clock display: $f could not be given to hassmic"; bad=$((bad + 1)); fi
+    done
+    [ $n -gt 0 ] && echo "clock display: hassmic may write the display's $n files$([ $bad -gt 0 ] && echo ", $bad not")"
+    # Stock's displayd also draws the clock, and it blanks the display in a dark room (the trap of the first port's
+    # night, 2026-12-08): whatever ours drew, it wrote a blank over.  Ours (display.c) is the only writer; stopped
+    # here at once and kept down by displayd_watch -- a boot of stock may show its own clock until ours starts.
+    [ -n "$DISPLAY_SERVICE" ] && svc_stop $DISPLAY_SERVICE && echo "clock display: stock's $DISPLAY_SERVICE stopped, ours the only writer"
+}
+
 # The 802.15.4 radio (device.conf RADIO_RCP: the Echo 4's GP712 behind Amazon's ot-rcp; hassmic's radio.c,
 # docs/re-thread.md).  Stock's Thread border router (otservice), its Thread service (connthreadsvc) and its Zigbee hub
 # (zigbeeservice) are Amazon's: init starts them again at every wlan.driver.status=ok, so they are stopped again at
@@ -1727,17 +1772,24 @@ satellite)
         leds                              # before alexa-off.sh: a ledcontroller that started again may want Alexa back
         led_frame
         clock_frame
+        display_frame
         ledc_ours && [ -z "$(pidof ledcontroller-hm)" ] && { echo "light ring: ledcontroller with libhmled.so"; ledc_start missing; }
         sh $D/alexa-off.sh; quiet
         # Android models: with the screen off Android lets the SoC suspend once no wake lock is held (autosleep), and the
         # satellite must keep listening: a kernel wake lock of root's, for as long as the satellite runs
         [ -n "$WAKE_LOCK" ] && echo "$WAKE_LOCK" > /sys/power/wake_lock
+        # KSM: the satellite leaves one long-lived daemon beside Amazon's audio front end, and there is nothing for
+        # Kernel Samepage Merging to share: a Dot 2 shared 373 pages (1.5 MB) in a week of scanning, which cost 2.2%
+        # of a core for ksmd and 0.1% more for ksmd_seeker (13572 + 557 CPU-s over 607087 s of uptime, 13073 full
+        # scans). Merging stops at satellite start; run=0 stops the scanning and leaves merged pages as they are.
+        [ -f /sys/kernel/mm/ksm/run ] && echo 0 > /sys/kernel/mm/ksm/run
     } 2>&1 | stamped >> $LOG
     # hassmic offers Wi-Fi motion where the module can be loaded (wifimotion.c), the loop below loads it when needed
     [ -n "$KMOD" ] && [ -f $D/$KMOD ] && export HASSMIC_WIFI_KMOD=/proc/${KMOD%.ko}
     # online updates: hassmic checks downloads against the key root will check them against (ota.c)
     export HASSMIC_RELEASE_PUB=$(release_pub)
     netwatch 2>&1 | stamped >> $LOG &
+    displayd_watch &
     kiosk_helper 2>&1 | stamped >> $LOG &
     radio_watch 2>&1 | stamped >> $LOG &
     kiosk_perm_sync 2>&1 | stamped >> $LOG &
@@ -1777,7 +1829,7 @@ satellite)
         [ "$BIN" = $TRIAL ] && [ ! -x $TRIAL ] && BIN=$D/hassmic      # an update's install took it away (ota_watch)
         PLUG=; [ "${PLUGINS:-1}" = 0 ] || [ ! -x $D/plugrun ] || PLUG="$D/plugrun -L --"
         GROUPS=$DAEMON_GROUPS
-        [ -n "$LED_FRAME$CLOCK_FRAME$CLOCK_BRIGHTNESS" ] && GROUPS="$GROUPS,$LED_GID"
+        [ -n "$LED_FRAME$CLOCK_FRAME$CLOCK_BRIGHTNESS$DISPLAY_FRAME" ] && GROUPS="$GROUPS,$LED_GID"
         HASSMIC_PLUGINS=${PLUGINS:-1} $PLUG $D/runas -r 3990 -Z u:r:hassmic:s0 $DAEMON_USER $GROUPS \
             $BIN -P ${PROTO:-esphome} $ARGS >> $LOG 2>&1
         say "hassmic exited rc=$?, restart in 3 s" >> $LOG

@@ -10,6 +10,9 @@ include devices/$(DEVICE)/device.mk
 RING    ?= src/hassmic/ring.c
 # a screen's UI (screen.h): screen.c runs src/ui/ (libhmui.so, loaded by scripts/device/screen.dex) where there is one
 SCREEN  ?= src/hassmic/screen_none.c
+# the clock display (display.h): the Dot 5 with clock's LED matrix, written by the daemon itself (device.mk).
+# Not named DISPLAY: a Linux desktop exports that (X11), and ?= would take ":0" for the source file
+CLOCK_DISPLAY ?= src/hassmic/display_none.c
 
 NDK     ?= $(CURDIR)/toolchain/android-ndk-r21e
 CC      := $(NDK)/toolchains/llvm/prebuilt/linux-x86_64/bin/$(TARGET)-clang
@@ -116,8 +119,8 @@ $(error PLUGINS_PUB2 "$(PLUGINS_PUB2)": $(call key_why,$(PLUGINS_PUB2_BAD)) (key
 endif
 endif
 # The models whose bundle is baked into a firmware image by an offline builder (cannoli-os-builder, laser-os-builder, and
-# firebreak's layer: cannoli, brownie, laser, and ganache, whose route in gamer-firebreak ran on one unit on 2026-12-22).
-SOURCE_ID := cannoli brownie laser ganache
+# firebreak's layer: cannoli, cheesecake, brownie, laser, and ganache, whose route in gamer-firebreak ran on one unit on 2026-12-22).
+SOURCE_ID := cannoli cheesecake brownie laser ganache
 ifneq ($(filter $(DEVICE),$(SOURCE_ID)),)
 # BUILD from the sources themselves (tools/source-id.py), not git describe: two builds of one dirty tree must differ, since
 # factory promotion compares the bundle's VERSION (VERSION+BUILD).  The version and build time stay the commit's, as for
@@ -160,7 +163,13 @@ FORCE:
 BIN := $(OUT)/hassmic $(OUT)/runas $(OUT)/plugrun $(OUT)/otatool $(if $(filter %screen.c,$(SCREEN)),$(OUT)/libhmui.so) $(if $(LEDSHIM),$(OUT)/libhmled.so) \
        $(if $(filter libmixerAPI.so,$(LIBS)),$(OUT)/mixcap $(OUT)/mixplay $(OUT)/latency) \
        $(if $(filter -lOpenSLES,$(SYSLIBS)),$(OUT)/slplay) \
-       $(if $(filter libpryon.so,$(LIBS)),$(OUT)/pryon_test $(OUT)/aed_test $(OUT)/whisper_test)
+       $(if $(filter libpryon.so,$(LIBS)),$(OUT)/pryon_test $(OUT)/aed_test $(OUT)/whisper_test) \
+       $(if $(TOYBOX),$(OUT)/toybox)
+
+# The shell tools a model's Android lacks (device.mk: TOYBOX := 1; rook, Android 5.1): tools/toybox.sh
+$(OUT)/toybox: tools/toybox.sh tools/toybox.config
+	@mkdir -p $(OUT)
+	tools/toybox.sh $@ $(CC) $(dir $(CC))llvm-strip
 
 .DEFAULT_GOAL := all
 all: $(BIN) $(if $(THREAD),$(OUT)/rcpbridge $(OUT)/otbr-agent $(OUT)/otbr-agent-csl $(OUT)/ot-ctl $(OUT)/zigbeed $(OUT)/gprcp)
@@ -415,8 +424,8 @@ $(OUT)/libmbedtls.a: $(patsubst $(MBEDTLS_DIR)/library/%.c,$(OUT)/mbedtls/%.o,$(
 	rm -f $@; $(AR_ARM) rcsD $@ $^
 build/libmbedtls-host.a: $(patsubst $(MBEDTLS_DIR)/library/%.c,build/mbedtls-host/%.o,$(MBEDTLS_C))
 	rm -f $@; ar rcsD $@ $^
-HASSMIC := src/hassmic/main.c src/hassmic/wyoming.c src/hassmic/proto_wyoming.c src/hassmic/proto_esphome.c src/hassmic/buttons.c $(RING) $(SCREEN) src/hassmic/ringdesign.c src/hassmic/ringlive.c src/hassmic/segclock.c src/hassmic/musiclight.c src/hassmic/ledq.c \
-           src/hassmic/sendspin.c src/hassmic/mass.c src/hassmic/json.c src/hassmic/arb.c src/hassmic/dropin.c src/hassmic/call.c src/hassmic/duck.c src/hassmic/ringstop.c src/hassmic/ble.c src/hassmic/ble_crypto.c src/hassmic/a2dp.c src/hassmic/a2dp_codecs.c src/hassmic/hfp.c src/hassmic/scoaudio.c src/hassmic/cvsd.c src/hassmic/msbc.c src/hassmic/sbc.c src/hassmic/btout.c src/hassmic/ota.c src/hassmic/update.c src/hassmic/sources.c src/hassmic/tls.c src/hassmic/http.c src/hassmic/https.c src/hassmic/adbwifi.c src/hassmic/radio.c src/hassmic/wifi.c src/hassmic/netaddr.c src/hassmic/improv.c src/hassmic/wifimotion.c src/hassmic/wifirssi.c src/hassmic/ultrasound.c src/hassmic/ambtemp.c src/hassmic/jack.c src/hassmic/spkgain.c src/hassmic/ws.c src/hassmic/net.c src/hassmic/noise.c src/hassmic/hash.c src/hassmic/sounds.c src/hassmic/soundpack.c src/hassmic/wakeclip.c src/hassmic/micgain.c src/hassmic/micend.c src/hassmic/wakeauto.c src/hassmic/afemeta.c src/hassmic/wordtail.c src/hassmic/scorebias.c src/hassmic/stopcheck.c src/hassmic/wakealign.c src/hassmic/micdenoise.c src/hassmic/earsup.c src/hassmic/settings.c src/hassmic/web.c src/hassmic/artifacts.c src/hassmic/dha.c src/hassmic/afe_parcel.c src/hassmic/davs.c src/hassmic/diag.c src/hassmic/clock.c src/hassmic/sntp.c src/hassmic/tz.c src/hassmic/apcountry.c src/hassmic/geo.c build/geo_data.c src/hassmic/statefile.c src/hassmic/volcurve.c src/hassmic/resample.c build/web_assets.c \
+HASSMIC := src/hassmic/main.c src/hassmic/wyoming.c src/hassmic/proto_wyoming.c src/hassmic/proto_esphome.c src/hassmic/buttons.c $(RING) $(SCREEN) $(CLOCK_DISPLAY) src/hassmic/ringdesign.c src/hassmic/ringlive.c src/hassmic/segclock.c src/hassmic/musiclight.c src/hassmic/ledq.c \
+           src/hassmic/sendspin.c src/hassmic/mass.c src/hassmic/gemini.c src/hassmic/json.c src/hassmic/arb.c src/hassmic/dropin.c src/hassmic/call.c src/hassmic/duck.c src/hassmic/ringstop.c src/hassmic/ble.c src/hassmic/ble_crypto.c src/hassmic/a2dp.c src/hassmic/a2dp_codecs.c src/hassmic/hfp.c src/hassmic/scoaudio.c src/hassmic/cvsd.c src/hassmic/msbc.c src/hassmic/sbc.c src/hassmic/btout.c src/hassmic/ota.c src/hassmic/update.c src/hassmic/sources.c src/hassmic/tls.c src/hassmic/http.c src/hassmic/https.c src/hassmic/adbwifi.c src/hassmic/radio.c src/hassmic/wifi.c src/hassmic/netaddr.c src/hassmic/improv.c src/hassmic/wifimotion.c src/hassmic/wifirssi.c src/hassmic/ultrasound.c src/hassmic/ambtemp.c src/hassmic/jack.c src/hassmic/spkgain.c src/hassmic/ws.c src/hassmic/net.c src/hassmic/noise.c src/hassmic/hash.c src/hassmic/sounds.c src/hassmic/soundpack.c src/hassmic/wakeclip.c src/hassmic/micgain.c src/hassmic/micend.c src/hassmic/wakeauto.c src/hassmic/afemeta.c src/hassmic/wordtail.c src/hassmic/scorebias.c src/hassmic/stopcheck.c src/hassmic/wakealign.c src/hassmic/micdenoise.c src/hassmic/earsup.c src/hassmic/settings.c src/hassmic/web.c src/hassmic/artifacts.c src/hassmic/dha.c src/hassmic/afe_parcel.c src/hassmic/davs.c src/hassmic/diag.c src/hassmic/clock.c src/hassmic/sntp.c src/hassmic/tz.c src/hassmic/apcountry.c src/hassmic/geo.c build/geo_data.c src/hassmic/statefile.c src/hassmic/volcurve.c src/hassmic/compat.c src/hassmic/resample.c build/web_assets.c \
            src/hassmic/wake.c src/hassmic/wake_mww.c src/hassmic/mww_features.c src/hassmic/mww_model.c src/hassmic/mww_store.c \
            src/hassmic/plugin.c src/hassmic/plugin_store.c src/hassmic/plugin_fetch.c src/hassmic/plugin_index.c src/hassmic/plugin_net.c src/hassmic/logread.c \
            src/third_party/monocypher.c src/third_party/freeaptx.c $(RNNOISE)
@@ -514,7 +523,7 @@ export HASSMIC_LOG_TOPICS = all
 # Building blocks of the Sendspin client, checked against reference implementations (aiohttp, python noiseprotocol).
 UNIT := $(MBEDTLS_INC) src/hassmic/hash.c src/hassmic/ws.c src/hassmic/tls.c src/hassmic/net.c src/hassmic/logread.c src/hassmic/noise.c src/third_party/monocypher.c build/libmbedtls-host.a
 # One target per test, so make -j unit runs them side by side (tests/run.py does: most of them wait or compile).
-UNIT_TESTS := hash http ws noise ble_crypto micgain micend wakeauto afemeta wordtail scorebias stopcheck wakealign wifimotion wifirssi ultrasound ambtemp jack spkgain tz apcountry geo statefile ledq micdenoise earsup dha_jwt a2dp_codecs cvsd msbc scoaudio \
+UNIT_TESTS := misto_remote hash http ws noise ble_crypto micgain micend wakeauto afemeta wordtail scorebias stopcheck wakealign wifimotion wifirssi ultrasound ambtemp jack spkgain tz apcountry geo statefile ledq micdenoise earsup dha_jwt a2dp_codecs cvsd msbc scoaudio \
 	sbc web_crypto web_tar web_soundpack web_matrix web_loudness ring_pack mww blueprint_dropin buttons buttons_privacy buttons_grab afe_parcel lux ring_band ringlive segclock ringviz sounds wifictl ringbar volcurve band_map setup_wipe setup_fixed firmware kiosk backlight avahi hasslink stockreset ledc alexaoff trial \
 	screen ui touch json pb uninstall_boot sysinstall_aligners resample mixsteer tsguard playclose fork_release plugrun plugmsg hmplugin plugin_store plugin_broker plugin_index logread ha_names call dropin web_browse web_rows web_wall netio \
 	zb_crypto notice triage esphome_version wiki web_peer_labels
@@ -851,6 +860,10 @@ unit-cvsd:
 unit-msbc:
 	@mkdir -p build
 	cc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc/hassmic tests/unit/msbc_frame_test.c src/hassmic/msbc.c src/hassmic/sbc.c -lm -o build/msbc_frame_test && build/msbc_frame_test
+unit-misto_remote:
+	@mkdir -p build
+	cc -O2 -Wall -Wextra -Isrc/hassmic tests/unit/misto_remote_source.c src/hassmic/msbc.c src/hassmic/sbc.c -lm -o build/misto_remote_source
+	cc -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -Isrc/hassmic tests/unit/misto_remote_test.c src/hassmic/remote_misto.c src/hassmic/msbc.c src/hassmic/sbc.c -lpthread -lm -o build/misto_remote_test && build/misto_remote_test $(abspath build/misto_remote_source)
 # scoaudio.c finds a call's PCM devices by name as each measured Echo lists them (testdata/hfp/asound-pcm-*.txt)
 unit-scoaudio:
 	@mkdir -p build
@@ -891,6 +904,7 @@ unit-sounds:
 	if [ -d firmware/checkers/rootfs/system/priv-app ]; then cc -O2 -Wall -Wextra -Isrc/hassmic tests/unit/sounds_test.c src/hassmic/sounds.c src/hassmic/logread.c src/hassmic/statefile.c src/hassmic/volcurve.c devices/checkers/board.c -o build/sounds_checkers && HASSMIC_EARCON_ROOT=firmware/checkers/rootfs build/sounds_checkers; else echo "sounds: firmware/checkers not unpacked, its apps' sounds skipped"; fi
 	if [ -d firmware/cronos/rootfs/system/priv-app ]; then cc -O2 -Wall -Wextra -Isrc/hassmic tests/unit/sounds_test.c src/hassmic/sounds.c src/hassmic/logread.c src/hassmic/statefile.c src/hassmic/volcurve.c devices/cronos/board.c -o build/sounds_cronos && HASSMIC_EARCON_ROOT=firmware/cronos/rootfs build/sounds_cronos; else echo "sounds: firmware/cronos not unpacked, its apps' sounds skipped"; fi
 	if [ -d firmware/athena/rootfs/system/priv-app ]; then cc -O2 -Wall -Wextra -Isrc/hassmic tests/unit/sounds_test.c src/hassmic/sounds.c src/hassmic/logread.c src/hassmic/statefile.c src/hassmic/volcurve.c devices/athena/board.c -o build/sounds_athena && HASSMIC_EARCON_ROOT=firmware/athena/rootfs build/sounds_athena; else echo "sounds: firmware/athena not unpacked, its apps' sounds skipped"; fi
+	if [ -d firmware/rook/rootfs/system/priv-app ]; then cc -O2 -Wall -Wextra -Isrc/hassmic tests/unit/sounds_test.c src/hassmic/sounds.c src/hassmic/statefile.c src/hassmic/volcurve.c devices/rook/board.c -o build/sounds_rook && HASSMIC_EARCON_ROOT=firmware/rook/rootfs build/sounds_rook; else echo "sounds: firmware/rook not unpacked, its apps' sounds skipped"; fi
 # the dex programs against each model's own firmware that runs them, where it is unpacked here (CI: the dex only):
 # wifictl.dex where Android's framework runs (device.conf ANDROID), ringbar.dex with the band (SCREEN_BAND)
 frameworks = $(foreach m,$(patsubst devices/%/device.conf,%,$(shell grep -l '^$(1)' devices/*/device.conf)),$(if $(wildcard firmware/$(m)/rootfs/system/framework),--framework=firmware/$(m)/rootfs))
@@ -930,3 +944,28 @@ clean:
 	rm -rf build
 
 .PHONY: all host host-tests unit unit-list $(addprefix unit-,$(UNIT_TESTS)) version clean kmod-missing kernel-tools FORCE
+
+# Echo 1 prototype. Static Linux, not the Android NDK. Caller supplies compiler
+# and static opus/zlib archives in MISTO_DEPS (see devices/misto/README.md).
+MISTO_CC ?= arm-linux-musleabi-gcc
+MISTO_DEPS ?= /tmp/misto-deps
+MISTO_SRC := $(HASSMIC) devices/misto/board.c src/hassmic/audio_misto.c src/hassmic/misto_light.c src/hassmic/misto_lipc.c src/hassmic/remote_misto.c src/hassmic/wake_misto.c src/hassmic/sound_none.c src/hassmic/whisper_none.c
+MISTO_OBJ := $(patsubst %.c,build/misto/obj/%.o,$(MISTO_SRC))
+MISTO_MBED_OBJ := $(patsubst $(MBEDTLS_DIR)/library/%.c,build/misto/musl-mbedtls/%.o,$(MBEDTLS_C))
+MISTO_CFLAGS ?= -O2 -march=armv7-a -mfloat-abi=soft
+build/misto/glibc-libc-stub.so: devices/misto/glibc_stub.c
+	@mkdir -p build/misto
+	$(MISTO_CC) -fno-builtin -fPIC -shared -nostdlib -Wl,-soname,libc.so.6 $< -o $@
+build/misto/glibc-libdl-stub.so: devices/misto/glibc_stub.c
+	@mkdir -p build/misto
+	$(MISTO_CC) -fno-builtin -fPIC -shared -nostdlib -Wl,-soname,libdl.so.2 $< -o $@
+build/misto/misto-pryon-helper: devices/misto/glibc_start.S devices/misto/pryon_helper.c devices/misto/pryon_protocol.h build/misto/glibc-libc-stub.so build/misto/glibc-libdl-stub.so
+	$(MISTO_CC) -fno-builtin -nostdlib -no-pie -Wl,--dynamic-linker=/lib/ld-linux.so.3 -Wl,--no-as-needed -O2 -Wall -Wextra devices/misto/glibc_start.S devices/misto/pryon_helper.c build/misto/glibc-libc-stub.so build/misto/glibc-libdl-stub.so -lgcc -o $@
+build/misto/obj/%.o: %.c $(HASSMIC_H) Makefile
+	@mkdir -p $(dir $@)
+	$(MISTO_CC) $(MISTO_CFLAGS) -DMISTO_BUILD -std=gnu11 -Wall -Wextra $(DEFS) $(MBEDTLS_INC) -Isdk -Isrc/include -Isrc/hassmic -I$(MISTO_DEPS)/include -c $< -o $@
+build/misto/musl-mbedtls/%.o: $(MBEDTLS_DIR)/library/%.c $(MBEDTLS_H) Makefile
+	@mkdir -p $(dir $@)
+	$(MISTO_CC) $(MISTO_CFLAGS) $(MBEDTLS_INC) -I$(MBEDTLS_DIR)/library -c $< -o $@
+misto: $(MISTO_OBJ) $(MISTO_MBED_OBJ) build/misto/misto-pryon-helper
+	$(MISTO_CC) -static -march=armv7-a $(MISTO_OBJ) $(MISTO_MBED_OBJ) -o build/misto/hassmic -L$(MISTO_DEPS)/lib -lpthread -lopus -lz -lm -ldl

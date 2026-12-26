@@ -16,6 +16,18 @@ What changed for people using the Echo, newest first. Details and measurements a
   volume, from 1 to 20 points. The default is 10, as before. It also counts for calls, voice replies and timers that
   have a volume of their own.
 
+
+## 2026-12-25 — Hybrid Gemini Live API (dual wake word routing)
+
+- **New: Gemini Live API on one wake word while Home Assistant stays on the other.** On the settings page under
+  **Wake word → Gemini Live**, you can enable Gemini Live, pick which wake word slot triggers it (by default
+  **Wake word 2**), choose the model (default `gemini-live-1`), voice (`Puck`, `Charon`, `Kore`, `Fenrir`, `Aoede`,
+  `Zephyr`, `Leda`, `Orus`), optional system instructions, and paste a Google AI Studio API key.
+- **Audio goes straight to Gemini Live over WSS** (16 kHz mono PCM in, native 24 kHz PCM reply out), with the API key
+  sent sealed to the Echo, saved in `state/gemini` (`0600`), passed only in the `x-goog-api-key` header, and never
+  shown again, logged, or included in settings exports. Works even when Home Assistant is temporarily disconnected.
+- Tested on the PC against a mock WebSocket server (`tests/fake_gemini.py`) only; not yet tried on a real Echo or
+  against `generativelanguage.googleapis.com` over TLS 1.3.
 ## 2026-12-25 — The reset by the action button can be switched off
 
 - **New switch: "Factory reset by holding the action button"** (Voice › Action button, issue #429). It is on by default,
@@ -41,6 +53,16 @@ What changed for people using the Echo, newest first. Details and measurements a
   simulation; we have not tried it with a real sensor.
 - **Someone in radio range can no longer make the Echo treat a paired battery device as a mains-powered one.** That
   took a forged request in the device's name, and the device then missed its messages. An independent review found it.
+
+## 2026-12-24 — Echo Dot 5 with clock: a port, with its clock display
+
+- **The Echo Dot 5th gen with clock (2022, `cheesecake`) has a port.** It is the Echo Dot 5's hardware with a clock
+  display, and is installed the same way, with gamer-firebreak and this port's layer, `hassmic-cheesecake-overlay.zip`,
+  published in every release from now on ([its page](devices/cheesecake/README.md)). The port runs on three of them, by
+  their owners' reports. The released layer has not been tried on one yet, and the volume curve is not measured.
+- **The clock display shows the time, running timers and what a spoken weather answer says.** Home Assistant gets its
+  settings (on or off, brightness, automatic brightness, 12-hour clock, what it shows) and an action, `clock_show`, that
+  puts a short text on it.
 
 ## 2026-12-24 — Echo 4: Zigbee joins that got stuck
 
@@ -730,6 +752,14 @@ What changed for people using the Echo, newest first. Details and measurements a
   after the face is idle again.
 - **Fewer speakers on an Echo Show**: the guide now says how. Give the Echo a Music Assistant user of its own, limited
   to the speakers it should list, and make its token as that user.
+
+## 2026-12-01 — Announcements in FLAC
+
+- **Home Assistant's announcements in FLAC play** (they were refused: only WAV and MP3 did), as Voice PE plays them.
+  Voice Alarms (hass_alarm) rings its alarms that way, streamed as they play, so its alarms and reminders now ring on
+  the Echo too.
+- FLAC and MP3 with an ID3 tag in front play (the tag is skipped); a FLAC that says it has more than two channels is
+  refused at once, and a FLAC's seek table (of no use on a stream) no longer costs the Echo memory.
 
 ## 2026-11-29 — Noise reduction no longer loses the start of the command
 
@@ -2123,6 +2153,14 @@ Found by a review of the plugin code; nothing of it was known to have been used.
   itself); the action button works.
 - **Not tried on an Echo yet.** All of it passes on the PC; the launcher and the sandbox still have to be seen on a
   device. `PLUGINS=0` in `hassmic.conf` starts hassmic without any of it.
+
+## 2026-11-20 — Echo Spot 1st gen (rook): first support
+
+- **Echo Spot 1st gen (`rook`): first support.** The Spot becomes a Home Assistant voice satellite: wake word, replies,
+  volume keys, mic mute, and the light ring as a band on the round screen. Install by hand or with `scripts/setup.sh rook`,
+  after the unlock by its XDA thread. Not yet: Bluetooth (so no Wi-Fi setup from a phone: join Wi-Fi from the PC or the
+  settings page), Wi-Fi motion, "Download from Amazon", hassmic's own screen. The light ring is an arc along the round glass's
+  lower edge ("Light band", 40 rows by default). [devices/rook/README.md](devices/rook/README.md)
 
 ## 2026-11-18 — The language you speak, from the right time zone
 

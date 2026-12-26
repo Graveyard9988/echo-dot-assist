@@ -38,6 +38,7 @@ static void taps_done(int n)           /* n presses in a row: 1 is the press its
 }
 static int muted_state;                /* latch: what was last reported; no latch: the software toggle */
 static pthread_mutex_t muted_lock = PTHREAD_MUTEX_INITIALIZER;
+static atomic_int misto_privacy = -1;  /* -1 on other boards */
 
 /* 1 if the kernel tells the mute state (board.privacy_state).  Without that file the mute key can only be counted, and
  * the count is wrong as soon as the latch moved while nobody counted: radar was run that way, and a daemon restarted
@@ -71,6 +72,8 @@ static int latch_read(void)
 
 int buttons_muted(void)
 {
+    int privacy = atomic_load(&misto_privacy);
+    if (privacy >= 0) return privacy;
     if (!have_latch()) {               /* no sysfs truth: what we last toggled to */
         pthread_mutex_lock(&muted_lock);
         int m = muted_state;
@@ -326,15 +329,144 @@ static void grab(const struct input *in)
     else fprintf(stderr, "buttons: %s grabbed: its keys reach nothing else\n", in->dev);
 }
 
+static int misto_key_level(int fd, unsigned key)
+{
+    unsigned long keys[(KEY_MAX + 1 + 8 * sizeof(unsigned long) - 1) / (8 * sizeof(unsigned long))] = {0};
+    if (ioctl(fd, EVIOCGKEY(sizeof keys), keys) < 0) return -1;
+    return !!(keys[key / (8 * sizeof *keys)] & (1UL << (key % (8 * sizeof *keys))));
+}
+
+static void misto_report_privacy(int muted)
+{
+    if (atomic_exchange(&misto_privacy, muted) != muted && handler.mute_changed)
+        handler.mute_changed(muted);
+}
+
+static void misto_privacy_sync(int fd)
+{
+    /* The Echo 1 privacy input holds low while muted. */
+    misto_report_privacy(misto_key_level(fd, KEY_MUTE) != 1);
+}
+
+/* Echo 1 keeps buttond in charge of mute/volume. KEY_HELP's polarity is
+ * board-specific: sample its idle bit at start, while the key is released.
+ * Observe without EVIOCGRAB; never open the rotary encoder's event1. */
+static void *misto_reader(void *arg)
+{
+    const struct input *in = arg;
+    int idle = misto_key_level(in->fd, KEY_HELP);
+    if (idle < 0) { idle = 1; fprintf(stderr, "buttons: misto cannot read idle state, default released=1\n"); }
+    const char *override = getenv("HASSMIC_MISTO_ACTION_IDLE");
+    if (override && (!strcmp(override, "0") || !strcmp(override, "1"))) idle = override[0] - '0';
+    fprintf(stderr, "buttons: misto %s KEY_HELP=138, released=%d; observing, no grab\n", in->dev, idle);
+    int down = 0; long long since = 0, last = 0;
+    struct input_event ev;
+    for (;;) {
+        struct pollfd input = { .fd = in->fd, .events = POLLIN };
+        int ready = poll(&input, 1, 1000);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready < 0 || (input.revents & (POLLERR | POLLHUP | POLLNVAL))) break;
+        if (!ready) { misto_privacy_sync(in->fd); continue; }
+        if (read(in->fd, &ev, sizeof ev) != sizeof ev) break;
+        if ((ev.type == EV_KEY && ev.code == KEY_MUTE) || (ev.type == EV_SYN && ev.code == SYN_DROPPED)) {
+            misto_privacy_sync(in->fd);
+            continue;
+        }
+        if (ev.type != EV_KEY || ev.code != KEY_HELP || (ev.value != 0 && ev.value != 1)) continue;
+        long long now = now_ms();
+        if (ev.value != idle) {
+            if (!down) { down = 1; since = now; }
+        } else if (down) {
+            down = 0;
+            if (now - since < SHORT_PRESS_MS && (!last || now - last >= 150)) {
+                last = now;
+                fprintf(stderr, "buttons: misto short action\n");
+                if (handler.action) handler.action();
+            }
+        }
+    }
+    misto_report_privacy(1);
+    close(in->fd);
+    fprintf(stderr, "buttons: misto reader stopped\n");
+    return NULL;
+}
+
+/* The original Echo voice remote is a Bluetooth HID keyboard, not the GPIO
+ * keypad. It appears and disappears as it wakes and sleeps. Observe only its
+ * Amazon vendor/product pair; do not grab the device from other services. */
+static void *misto_remote_reader(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        int fd = -1;
+        for (int i = 0; i < 32; i++) {
+            char path[40]; struct input_id id;
+            snprintf(path, sizeof path, "/dev/input/event%d", i);
+            int f = open(path, O_RDONLY | O_NONBLOCK);
+            if (f < 0) continue;
+            if (ioctl(f, EVIOCGID, &id) == 0 && id.bustype == BUS_BLUETOOTH &&
+                id.vendor == 0x1949 && id.product == 0x0405) { fd = f; break; }
+            close(f);
+        }
+        if (fd < 0) { sleep(2); continue; }
+        fprintf(stderr, "buttons: Echo voice remote connected\n");
+        for (;;) {
+            struct pollfd p = { fd, POLLIN, 0 };
+            int r = poll(&p, 1, 2000);
+            if (r < 0 && errno == EINTR) continue;
+            if (r < 0 || (p.revents & (POLLERR | POLLHUP | POLLNVAL))) break;
+            if (!r || !(p.revents & POLLIN)) continue;
+            struct input_event ev;
+            ssize_t n = read(fd, &ev, sizeof ev);
+            if (n < 0 && (errno == EAGAIN || errno == EINTR)) continue;
+            if (n != sizeof ev) break;
+            if (ev.type != EV_KEY) continue;
+            if (ev.code == KEY_SEARCH) {
+                if ((ev.value == 0 || ev.value == 1) && handler.remote_voice) handler.remote_voice(ev.value);
+                continue;
+            }
+            if (ev.value != 1) continue;
+            switch (ev.code) {
+            case KEY_UP: if (handler.remote_volume) handler.remote_volume(1); break;
+            case KEY_DOWN: if (handler.remote_volume) handler.remote_volume(-1); break;
+            case KEY_KPENTER: if (handler.remote_media) handler.remote_media(0); break;
+            case KEY_LEFT: if (handler.remote_media) handler.remote_media(-1); break;
+            case KEY_RIGHT: if (handler.remote_media) handler.remote_media(1); break;
+            }
+        }
+        /* A sleeping or disconnected remote may never send the key-up. */
+        if (handler.remote_voice) handler.remote_voice(0);
+        close(fd);
+        fprintf(stderr, "buttons: Echo voice remote disconnected\n");
+        sleep(1);
+    }
+    return NULL;
+}
+
 int buttons_start(const char *device, const struct button_handler *h)
 {
     pthread_t t; int pfd, f2;
     const char *times = getenv("HASSMIC_HOLD_TIMES");
     handler = *h;
     if (times) sscanf(times, "%d %d", &HOLD_WARN_MS, &HOLD_RESET_MS);
+    int misto = board.codename && !strcmp(board.codename, "misto");
+    if (misto) atomic_store(&misto_privacy, 1);
     int f1 = open_input(device);
     if (f1 < 0) return -1;
     keypads[0] = (struct input){ f1, device };
+    if (misto) {
+        /* Fail closed until the keypad supplies a state. */
+        atomic_store(&misto_privacy, misto_key_level(f1, KEY_MUTE) != 1);
+        if (pthread_create(&t, NULL, misto_reader, &keypads[0])) {
+            atomic_store(&misto_privacy, 1);
+            close(f1);
+            return -1;
+        }
+        pthread_detach(t);
+        if (!pthread_create(&t, NULL, misto_remote_reader, NULL)) pthread_detach(t);
+        else fprintf(stderr, "buttons: cannot start Echo voice remote reader\n");
+        return 0;
+    }
     if (board.keypad2 && (f2 = open_input(board.keypad2)) >= 0) {   /* keys split over two nodes (biscuit) */
         keypads[1] = (struct input){ f2, board.keypad2 };
         if (pthread_create(&t, NULL, reader, &keypads[1])) close(f2);

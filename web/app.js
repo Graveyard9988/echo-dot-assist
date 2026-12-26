@@ -282,7 +282,7 @@ const HELP = {
   screen_motion_wake: { when: () => !!settingValue('wifi_motion'), tag: 'Experimental', help: 'A dark screen comes on when Wi-Fi motion (Features) starts seeing motion, with whatever was on it, as a touch would; with Clock when idle on, the clock gives way to the face. With Motion keeps the screen on as well, it then stays on while the motion lasts; without, for Screen sleeps after. A screen put out with Screen off in the drawer stays dark until it is touched or the Echo wakes it itself (a request, a timer); after an update, a restart of the Echo\'s software or of its screen\'s program it no longer knows, and motion wakes it again. Not in Do not disturb, so the night stays dark. Off by default; shown while Wi-Fi motion is on.' },
   screen_timers: { help: 'Timers set on this Echo, on the screen: each one\'s name (or its length) over its time left in large digits with its unit (4:59 min, 1:02:05 h, 45 s) and a bar of what is left, the one that ends first on top; a paused one in grey. When one rings it shows in orange and pulses until it is stopped, with a Stop button. A tap on the timers hides them until the next change, over an app too (the app gets none of those touches while they show). The screen stays on while timers show. What you said and the reply (Speech on screen) go before them while they show. Off by default.' },
   music_on_screen: { help: 'While a track from Music Assistant plays on this Echo, the screen shows the music page (the big cover, title, seek bar and buttons). In place of the face: only where the face is what the screen shows by itself; an app in front (Kiosk Satellite, a dashboard) is left alone. In place of the home app too: also over the app chosen as Home above (or Kiosk Satellite), which comes back when the music stops; other apps are left alone. A request, a call or a ringing timer bring the face as always, and the music page comes back when they are over. It stays until the music stops: a pause keeps it, and so does the gap between two tracks. It goes by itself only if it still shows the Playing tab: browse the library or search on it and it stays, as if opened by hand (Home in the drawer brings the home app back). Pull down the drawer and choose Face or Home, or tap the face button on the music page, and the music page stays away until the music has stopped; a face chosen that way stays as it always has, until Home in the drawer brings the home app back. Off by default.' },
-  light_band: { help: 'The Echo Show has no light ring: it shows the ring\'s lights as a band along the bottom of the screen, as Alexa did. That is listening, thinking, mic off, calls, volume, timers and Home Assistant\'s "Light ring". This many pixels at the bottom are kept for it, so an app on the screen never has the band over it. 0 gives the whole screen to the apps and shows no band. Default 10, stock\'s line.' },
+  light_band: { help: 'The Echo Show has no light ring: it shows the ring\'s lights as a band along the bottom of the screen, as Alexa did. That is listening, thinking, mic off, calls, volume, timers and Home Assistant\'s "Light ring". This many pixels at the bottom are kept for it, so an app on the screen never has the band over it. 0 gives the whole screen to the apps and shows no band. Default 10, stock\'s line. On a round screen (Echo Spot) the band is an arc along the lower edge of the glass: default 40 rows, up to 120.' },
   bluetooth_announcements: { help: 'Says "Connected to …" and "Disconnected from …" when a phone connects or leaves, in your voice assistant\'s voice, after the chime. Only the words: the chimes are sounds of their own ("Bluetooth connected" and "Bluetooth disconnected" under Sounds), so switching this off keeps them, and they can be off with the words on. Home Assistant speaks the words, and only once "Allow the device to perform Home Assistant actions" is ticked in this Echo\'s ESPHome options (Settings → Devices & services → ESPHome → the Echo → Configure); without it there is the chime only.' },
   bluetooth_announcement_language: { help: 'The language of those sentences. Home Assistant does not tell the Echo which language your voice assistant speaks, so pick the one that matches its voice.' },
   sendspin_unpaired: { help: 'Lets any Music Assistant server on the network play here without pairing. Off: only a server given this Echo\'s "Sendspin pairing token" (a diagnostic entity in Home Assistant) may play.' },
@@ -472,7 +472,7 @@ const HELP = {
   ring_live: { icon: 'sparkle', ha: ['Light ring LED 1 to 12 (24 on an Echo 4)', 'Light ring design', 'the actions light_ring_frame, light_ring_animation, light_ring_design and light_ring_stop'],
     help: 'The Echo draws its light ring itself, from Home Assistant: any colour on any LED, up to 30 pictures a second. "Light ring" then shows its exact colour instead of the nearest of a set, fades when it changes, and has more effects: Breathe, Color loop, Comet, Wave, Sparkle, Fire, and six that move with the music the Echo plays (Music beat, spectrum, VU meter, orbit, drums, aurora): the Echo hears the beat, the drums and left and right itself, and keeps time with what you hear. Over it lie twelve lights, one per LED (LED 1 is where the volume starts, turned by "Light ring rotation"), and over those an animation: your own frames from an action, or a design of yours, which "Light ring design" in Home Assistant and "Show on the Echo" here play at once, without Apply. The Echo plays animations itself, so they run smoothly whatever Home Assistant does meanwhile. The Echo\'s own lights always come first: listening, thinking, replies, timers, volume and mute show as set on this page, and your lights come back after them. Never brighter than the Echo\'s own lights at the ring\'s brightness ("LED brightness", auto included).',
     note: 'Only on an Echo Dot 3, Echo Dot 2, Echo 2, Echo Dot 5, Echo 4 or Echo Dot 4 (not tried on one yet), and only after an update that lets hassmic draw the ring (the Echo restarts it by itself).' },
-  light_sensor: { icon: 'sun', ha: ['Illuminance'], help: 'The room\'s light in lux from the Echo\'s light sensor, for automations. With this on, "LED brightness" in Home Assistant also follows the ring while auto brightness moves it, which puts an entry in its logbook every few minutes. Off, auto brightness works the same; Home Assistant only sees the levels you set.' },
+  light_sensor: { icon: 'sun', help: 'Send ambient light to Home Assistant for automations. The Echo 1 reports its raw ADC reading. Models with a calibrated sensor report illuminance in lux. With this on, "LED brightness" in Home Assistant also follows auto brightness. Auto brightness still works when this feature is off.' },
   bluetooth_proxy: { icon: 'bt', ha: ['the Bluetooth proxy'], help: 'Home Assistant hears Bluetooth devices near the Echo through it, as through an ESPHome Bluetooth proxy: their advertisements for sensors and trackers, and connections to up to 3 devices at a time. Off, Home Assistant gets no Bluetooth from this Echo and the Echo stops scanning; disabling its Bluetooth entries in Home Assistant does not. Phones, a Bluetooth speaker and the setup from a phone work either way.' },
   bluetooth_audio: { icon: 'phone', ha: ['Bluetooth pairing'], help: 'Phones can pair with the Echo and play music on it (SBC, AAC, aptX). Start pairing with the "Bluetooth pairing" switch in Home Assistant; the ring shows a blue chaser meanwhile. Phones paired before still connect while this is off.' },
   bluetooth_reconnect: { help: 'When a paired phone, tablet or TV box drops off (out of range, a hiccup, the Echo restarting), the Echo calls it back, as a stock Echo does: within seconds, then less and less often (every five minutes after the first ten), for up to twelve hours. It connects for music and, with "Phone calls over Bluetooth" on, for calls where it was connected for calls before. A device you disconnect yourself (or, usually, whose Bluetooth you switch off) is left alone until it connects again. Only paired devices are called.' },
@@ -582,7 +582,7 @@ const SUB = {
   ambient_temperature: 'The room\'s temperature, for automations',
   audio_jack: 'Whether a plug is in the 3.5 mm jack',
   ring_live: 'Any colour on any LED from Home Assistant, your designs at once',
-  light_sensor: 'The room\'s light in lux, for automations',
+  light_sensor: 'The room\'s light, for automations',
   bluetooth_proxy: 'Home Assistant hears Bluetooth devices near the Echo',
   bluetooth_audio: 'Phones can pair and play music on the Echo',
   bluetooth_note_name: 'Phones and setup apps see the note as its name',
@@ -1409,7 +1409,9 @@ const PAGE_BUILD = {
   voice: (el, list) => { el.append(flow(settingCards(list.filter((s) => !soundSwitch(s.name) || s.name === 'wake_sound'), 'voice'))); el.append(h('div', { class: 'ringd' }, soundsCard(), packsCard())); },   // laid out as lights' ring designs
   wake: (el, list) => {
     const clipSet = list.find((x) => x.name === 'wake_clips');
-    el.append(flow([...settingCards(list.filter((x) => x !== clipSet), 'wake'), clipSet ? clipsCard(clipSet) : null].filter(Boolean)));
+    el.append(flow([...settingCards(list.filter((x) => x !== clipSet), 'wake'),
+      state.gemini ? titled('Gemini Live', h('div', { id: 'gemini' }, geminiRow())) : null,
+      clipSet ? clipsCard(clipSet) : null].filter(Boolean)));
     buildWake(el);
   },
   sound: (el, list) => {
@@ -1422,7 +1424,12 @@ const PAGE_BUILD = {
     if (rest.length) cards.push(titled('Speaker', rest.map(settingRow)));
     el.append(flow(cards));
   },
-  lights: (el, list) => { el.append(flow(settingCards(list, 'lights'))); buildRing(el); },
+  lights: (el, list) => {
+    const cards = settingCards(list, 'lights');
+    if (Object.hasOwn(state.diag || {}, 'ambient_light_raw'))
+      cards.unshift(titled('Ambient light', h('div', { class: 'row' }, h('output', { id: 'ambient-light-raw' }))));
+    el.append(flow(cards)); buildRing(el);
+  },
   screen: (el, list) => {      // ring.js: the designs and where they show
     const bright = list.filter((s) => BRIGHTNESS.includes(s.name)), words = list.filter((s) => WORDS.includes(s.name)), idle = list.filter((s) => IDLE.includes(s.name));
     el.append(flow([titled(null, h('div', { id: 'home-app' }, homeRow()), list.filter((s) => !bright.includes(s) && !words.includes(s) && !idle.includes(s)).map(settingRow)),
@@ -1629,6 +1636,7 @@ const FINDABLE = [
   ['Clock', 'system', 'clock', 'time date 1970 ntp set certificate'],
   ['Time server', 'system', 'time-server', 'ntp sntp clock time server pool.ntp.org router'],
   ['Music Assistant on the screen', 'media', 'mass', 'token library browse queue speakers groups api', () => !!state.mass],
+  ['Gemini Live', 'wake', 'gemini', 'gemini google ai live voice api key wake word dual slot', () => !!state.gemini],
   ['Home app', 'screen', 'home-app', 'kiosk satellite face launcher start screen'],
   ['Settings file', 'system', 'settings-file', 'export import backup preset'],
   ['Log', 'system', 'log', 'boot.log troubleshooting bug report'],
@@ -1770,7 +1778,9 @@ function render() {
   if (fresh) { built = sig; build(); }
   for (const s of state.settings) { const c = controls.get(s.name); if (c) c.update(s); }
   for (const q of quick) { const s = state.settings.find((x) => x.name === q.name); if (s) q.update(s); }
-  renderTop(); renderAttention(); renderNetwork(); renderDevices(); renderSystem(); renderWake(); renderSounds(); if (massCtl) massCtl.paint(); if (homeCtl) homeCtl.paint();
+  const light = $('ambient-light-raw');
+  if (light) light.textContent = state.diag?.ambient_light_raw == null ? 'Unavailable' : `${state.diag.ambient_light_raw} ADC counts`;
+  renderTop(); renderAttention(); renderNetwork(); renderDevices(); renderSystem(); renderWake(); renderSounds(); if (massCtl) massCtl.paint(); if (geminiCtl) geminiCtl.paint(); if (homeCtl) homeCtl.paint();
   if (fresh) route();                   // after the controls: cards are placed by their height, with what is hidden hidden
 }
 
@@ -3510,7 +3520,7 @@ function infoRow(title, sub, help, ctl, extra, val) {
 
 // ---------------------------------------------------------------- Music Assistant's API (mass.c: the screen's music pages)
 
-let massCtl = null, homeCtl = null;
+let massCtl = null, geminiCtl = null, homeCtl = null;
 
 // What the screen shows when nothing else does (screen.c): Kiosk Satellite until another is picked, the face, or any app
 // installed (Android's own are left out: the firmware's Music, Downloads and Settings were never meant for this)
@@ -3600,6 +3610,83 @@ function massDialog() {
       h('p', { class: 'help' }, 'The token goes only there. An IP address is surer than a name: a name (a .local one above all) goes to whoever answers to it on the network.')));
   m.foot.append(h('button', { onclick: () => m.dlg.close() }, 'Cancel'), go);
   m.show(); tok.focus();
+}
+
+// ---------------------------------------------------------------- Gemini Live API (gemini.c: hybrid dual wake word routing)
+
+const GEMINI_STATE = { off: 'Off', ready: 'Ready', connecting: 'Connecting…', listening: 'Listening', thinking: 'Thinking…', speaking: 'Speaking', error: 'Error' };
+const GEMINI_VOICES = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Aoede', 'Zephyr', 'Leda', 'Orus'];
+
+function geminiRow() {
+  const now = h('div', { class: 'row-val' }), btns = h('span', { class: 'btns' });
+  geminiCtl = { paint: () => {
+    const g = state.gemini; if (!g) return;
+    const what = !g.enabled ? (g.key ? 'Disabled' : 'Not configured') : (GEMINI_STATE[g.state] || g.state);
+    const slotTxt = `Wake word ${g.slot + 1}`;
+    const sub = g.state === 'error' && g.text ? [g.text] : [g.enabled ? slotTxt : null, g.model || null, g.key ? g.voice : 'needs API key'];
+    now.replaceChildren(what, h('span', { class: 'row-val-sub' }, sub.filter(Boolean).join(' · ')));
+    btns.replaceChildren(...[
+      h('button', { onclick: geminiDialog }, icon('key'), g.key ? 'Configure…' : 'Set up…'),
+      g.key ? h('button', { onclick: () => geminiSend(0, g.slot, g.model, g.voice, g.prompt, '-') }, 'Remove key') : null,
+    ].filter(Boolean));
+  } };
+  geminiCtl.paint();
+  return infoRow('Gemini Live API', 'Second wake word routes straight to Gemini',
+    'Streams 16 kHz microphone audio directly over WSS to Gemini Live (BidiGenerateContent) and plays back Gemini\'s native 24 kHz voice reply, while the other wake word continues to talk to Home Assistant. Your API key is sent sealed for this Echo, saved with restricted permissions (0600), and never shown again or included in settings exports.',
+    btns, null, now);
+}
+
+async function geminiSend(enabled, slot, model, voice, prompt, key) {
+  try {
+    const r = (await echo.call('POST', '/api/gemini', (ctr) => {
+      const mh = hex(enc.encode(model));
+      const vh = hex(enc.encode(voice));
+      const ph = prompt ? hex(enc.encode(prompt)) : '-';
+      let kh = key;
+      if (key !== '-' && key !== '=') {
+        const t = enc.encode(key), b = new Uint8Array(Math.ceil((t.length + 1) / 64) * 64); b.set(t);
+        kh = hex(seal(echo.k, ctr, b));
+      }
+      return `${enabled ? 1 : 0} ${slot} ${mh} ${vh} ${ph} ${kh}`;
+    })).json();
+    state.gemini = r; if (geminiCtl) geminiCtl.paint();
+    toast(key === '-' ? 'Gemini API key removed' : 'Gemini Live settings saved');
+  } catch (e) { toast(errText(e)); }
+}
+
+function geminiDialog() {
+  const m = modal('Configure Gemini Live', 'gemini'), gst = state.gemini || {};
+  const enabled = h('input', { id: 'gem-en', type: 'checkbox', checked: !!gst.enabled });
+  const slot = h('select', { id: 'gem-slot' },
+    h('option', { value: '1', selected: gst.slot !== 0 }, 'Wake word 2 (keeps Wake word 1 for Home Assistant)'),
+    h('option', { value: '0', selected: gst.slot === 0 }, 'Wake word 1 (keeps Wake word 2 for Home Assistant)'));
+  const model = h('input', { id: 'gem-model', type: 'text', value: gst.model || 'gemini-live-1', autocomplete: 'off', spellcheck: 'false' });
+  const voiceList = GEMINI_VOICES.includes(gst.voice) ? GEMINI_VOICES : [...GEMINI_VOICES, gst.voice].filter(Boolean);
+  const voice = h('select', { id: 'gem-voice' }, voiceList.map((v) => h('option', { value: v, selected: (gst.voice || 'Puck') === v }, v)));
+  const prompt = h('textarea', { id: 'gem-prompt', rows: 3, placeholder: 'Optional system instructions (e.g., Answer concisely in Spanish.)', value: gst.prompt || '' });
+  const key = h('input', { id: 'gem-key', type: 'password', placeholder: gst.key ? 'Leave empty to keep the saved key' : 'Paste your Google AI Studio API key', autocomplete: 'off', spellcheck: 'false' });
+  const go = h('button', { class: 'primary', onclick: async () => {
+    const k = key.value.trim();
+    const md = model.value.trim() || 'gemini-live-1';
+    const vc = voice.value || 'Puck';
+    const pr = prompt.value.trim();
+    if (enabled.checked && !k && !gst.key) { toast('An API key is required to enable Gemini Live'); key.focus(); return; }
+    if (k && !/^[\x21-\x7e]+$/.test(k)) { toast('Invalid API key: no spaces or control characters'); key.focus(); return; }
+    if (!/^[\x21-\x7e]+$/.test(md)) { toast('Invalid model name'); model.focus(); return; }
+    go.disabled = true;
+    await geminiSend(enabled.checked ? 1 : 0, Number(slot.value), md, vc, pr, k || '=');
+    m.dlg.close();
+  } }, 'Save');
+  m.body.append(
+    h('div', { class: 'field' }, h('label', {}, enabled, ' Enable Gemini Live')),
+    h('div', { class: 'field' }, h('label', { for: 'gem-slot' }, 'Wake word slot'), slot),
+    h('div', { class: 'field' }, h('label', { for: 'gem-key' }, 'API key'), key,
+      h('p', { class: 'help' }, 'Sent sealed for this Echo and passed via the x-goog-api-key header (never in URL or logs).')),
+    h('div', { class: 'field' }, h('label', { for: 'gem-model' }, 'Model'), model),
+    h('div', { class: 'field' }, h('label', { for: 'gem-voice' }, 'Voice'), voice),
+    h('div', { class: 'field' }, h('label', { for: 'gem-prompt' }, 'System instructions'), prompt));
+  m.foot.append(h('button', { onclick: () => m.dlg.close() }, 'Cancel'), go);
+  m.show(); key.focus();
 }
 
 // ---------------------------------------------------------------- Wi-Fi (wifi.c; root's scripts/device/wifi.sh scans and switches)
@@ -3755,7 +3842,7 @@ function wifiDialog() {
     body.replaceChildren(
       newAddress(net.ssid),
       open ? null : passField,
-      h('p', { class: 'help' }, 'If the Echo does not get on it within about a minute, it goes back to the network it is on now, and this page tells you why. Once it works, the Echo forgets the networks it knew before.'));
+      h('p', { class: 'help' }, 'If the Echo does not get on it within about a minute, it goes back to the network it is on now, and this page tells you why. It saves the new network after connecting.'));
     foot.replaceChildren(h('button', { type: 'button', onclick: pickView }, 'Back'), go);
     repaint();
     if (!open && !pass.value) pass.focus();

@@ -10,7 +10,7 @@ for m in sorted(os.listdir(f"{ROOT}/devices")):
     if not os.path.isfile(f"{d}/board.c"):
         continue
     board = open(f"{d}/board.c").read()
-    conf = open(f"{d}/device.conf").read()
+    conf = open(f"{d}/device.conf").read() if m != "misto" else ""  # EchoRoot has no Android service
     mk = open(f"{d}/device.mk").read() if os.path.isfile(f"{d}/device.mk") else ""
     fr = re.search(r'\.ring_frame\s*=\s*"([^"]*)"', board)
     col = re.search(r'\.ring_led_color\s*=\s*"([^"]*)"', board)

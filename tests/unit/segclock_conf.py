@@ -14,7 +14,7 @@ for m in sorted(os.listdir(f"{ROOT}/devices")):
     if not os.path.isfile(f"{d}/board.c"):
         continue
     board = open(f"{d}/board.c").read()
-    conf = open(f"{d}/device.conf").read()
+    conf = open(f"{d}/device.conf").read() if m != "misto" else ""  # EchoRoot has no Android service
     fr = re.search(r'\.clock_frame\s*=\s*"([^"]*)"', board)
     br = re.search(r'\.clock_brightness\s*=\s*"([^"]*)"', board)
     want = [x.group(1) for x in (fr, br) if x]

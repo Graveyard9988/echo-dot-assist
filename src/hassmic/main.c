@@ -47,7 +47,11 @@
 #include "ble.h"
 #include "improv.h"
 #include "buttons.h"
+#ifdef MISTO_BUILD
+#include "remote_misto.h"
+#endif
 #include "ring.h"
+#include "display.h"
 #include "ringlive.h"
 #include "musiclight.h"
 #include "ringdesign.h"
@@ -56,6 +60,7 @@
 #include "wifimotion.h"
 #include "ultrasound.h"
 #include "davs.h"
+#include "gemini.h"
 #include "dropin.h"
 #include "call.h"
 #include "duck.h"
@@ -1117,9 +1122,11 @@ static void req_end(void)
  * one heard before the replay starts (the other slot's word, a command that begins with one) moved the replay onto it
  * (a review of #323, 1) */
 static uint64_t run_kw_begin;
-static void mic_out(const void *pcm, size_t len)    /* lock held: a request's audio as Home Assistant gets it */
+static int run_gemini;                              /* lock held: current turn routes to Gemini Live instead of proto */
+static void mic_out(const void *pcm, size_t len)    /* lock held: a request's audio as Home Assistant or Gemini gets it */
 {
-    proto->audio(pcm, len);
+    if (run_gemini) gemini_audio(pcm, len);
+    else proto->audio(pcm, len);
     if (req_open) plugin_request_audio(pcm, len);
 }
 
@@ -1170,7 +1177,8 @@ static void pipeline_start(uint64_t from, int source)
     /* the word too: the setting, or Home Assistant asked for it (ESPHome's WAKE_WORD_AUDIO: its wake word check).  Its
      * length goes in the start only when asked: aioesphomeapi hands it on only to a subscriber with that flag, and
      * the setting alone streams as it always did (the lead-in first, the word in the transcript) */
-    int wanted = proto->wake_audio_wanted && proto->wake_audio_wanted();
+    int want_gemini = (source == PLUGIN_REQ_WAKE_WORD && gemini_handles_slot(kw_slot));
+    int wanted = !want_gemini && proto->wake_audio_wanted && proto->wake_audio_wanted();
     replay_whole = (wake_in_request || wanted) && from && from == kw_end && kw_begin < kw_end;
     /* Home Assistant's wake word check (issue #393): it asks for the word only where its Voice Support app verifies
      * every active wake word (esphome/assist_satellite.py _wake_word_audio_wanted), and the app answers with where the
@@ -1193,8 +1201,12 @@ static void pipeline_start(uint64_t from, int source)
     run_wake = from != 0;
     run_end = from;
     run_source = source;
+    run_gemini = want_gemini;
     whisper_run();
-    if (told) {
+    if (run_gemini) {
+        LOGT(LOG_REQUESTS, "gemini: turn started (slot %d, %s)\n", kw_slot, core_wake_phrase());
+        gemini_turn_start();
+    } else if (told) {
         uint64_t lead = CAP_RATE / 10, at = kw_begin > lead ? kw_begin - lead : 0;
         size_t word = (size_t)(from - at);
         /* whole 10 ms: Home Assistant skips whole chunks only (bytes // 32 ms, then down to 10 ms, default_pipeline.py),
@@ -1208,7 +1220,7 @@ static void pipeline_start(uint64_t from, int source)
         proto->start_wake((unsigned)(word * 2), core_wake_phrase(), core_wake_id());
     } else proto->start();
     atomic_store(&streaming, 1);
-    int listen_now = core_local_wake || follow_up;      /* remote wake: a follow-up has no wake word to wait for */
+    int listen_now = core_local_wake || follow_up || run_gemini;      /* remote wake: a follow-up has no wake word to wait for */
     if (listen_now) req_begin(source ? source : PLUGIN_REQ_FOLLOW_UP);     /* (before the lead-in: it is the request's) */
     else plugin_request_none();                          /* (its texts are no request's until its wake word) */
     if (listen_now && !told) lead_in();        /* ahead of the capture thread's first block: it needs the lock */
@@ -1770,7 +1782,8 @@ static void heard_end(void)
     if (lg && mic_end.vad_frames) fprintf(stderr, "Amazon's VAD heard no speech in %d of %d loud frames)\n", mic_end.vad_vetoed, mic_end.vad_frames);
     else if (lg) fprintf(stderr, "no VAD in the stream)\n");
     req_ending(PLUGIN_REQEND_HEARD_HERE);
-    proto->end();
+    if (run_gemini) gemini_end_input();
+    else proto->end();
     core_mic_off();
     if (state == LISTENING) core_set_state(THINKING);
 }
@@ -1788,21 +1801,26 @@ void core_pipeline_finish(void)
 {
     wake_ring_clear();
     wake_fails = 0;
-    if (atomic_exchange(&streaming, 0) && connected) {
-        /* a run that only listened for the wake word is aborted, not ended: a stale error from it must not reach the next */
-        if (wake_wait && proto->cancel) proto->cancel();
-        else if (proto->stop) proto->stop();
+    if (atomic_exchange(&streaming, 0)) {
+        if (run_gemini) gemini_cancel();
+        else if (connected) {
+            /* a run that only listened for the wake word is aborted, not ended: a stale error from it must not reach the next */
+            if (wake_wait && proto->cancel) proto->cancel();
+            else if (proto->stop) proto->stop();
+        }
     }
+    int barge_gemini = barge_in && barge_src == PLUGIN_REQ_WAKE_WORD && gemini_handles_slot(kw_slot);
+    run_gemini = 0;
     mic_stopped();
-    if (barge_in && core_muted()) { LOGT(LOG_REQUESTS, "muted: the run that was to follow does not start\n"); barge_in = 0; barge_from = 0; barge_src = 0; }
-    if (barge_in && connected && satellite_running) duck_follow();    /* the next run starts below: no "off" between */
+    if (barge_in && core_muted()) { LOGT(LOG_REQUESTS, "muted: the run that was to follow does not start\n"); barge_in = 0; barge_from = 0; barge_src = 0; barge_gemini = 0; }
+    if (barge_in && ((connected && satellite_running) || barge_gemini)) duck_follow();    /* the next run starts below: no "off" between */
     core_set_state(IDLE);
     /* Only microWakeWord and a wake word plugin (WAKE_RESET) have a reset now: wake_pryon.c has none.  The 3 s came
      * from Pryon's reset, which lost the "stop" of "<wake word>, stop": kept, so that those two behave as before */
     if (mono_ms() - last_wake_ms > 3000) wake_reset();
-    if (!connected) barge_in = 0;
+    if (!connected && !barge_gemini) barge_in = 0;
     /* (muted: -w remote's stream too waits for the microphones, mute_update's mics_on) */
-    if ((barge_in || !core_local_wake) && satellite_running && connected && !core_muted()) {
+    if ((barge_gemini || ((barge_in || !core_local_wake) && satellite_running && connected)) && !core_muted()) {
         /* a failed run's wait (core_error): no run now, volume_led_thread starts it when due.  What else ends during
          * the wait (an announcement's reply) leaves it to that too; a run asked for meanwhile ended it (pipeline_start) */
         if (!barge_in && atomic_load(&retry_at)) return;
@@ -1824,7 +1842,7 @@ void core_link(int up, int ready)
     int was = satellite_running;
     connected = up; satellite_running = up && ready; link_paused = 0;
     if (satellite_running) adopted();
-    if (!satellite_running) { req_ending(PLUGIN_REQEND_LINK_LOST); core_pipeline_finish(); }
+    if (!satellite_running && !run_gemini) { req_ending(PLUGIN_REQEND_LINK_LOST); core_pipeline_finish(); }
     else if (!was && !core_local_wake && state == IDLE && !core_muted()) pipeline_start(0, 0);
 }
 
@@ -1878,7 +1896,8 @@ static void quiet_cancel(void)
     req_ending(PLUGIN_REQEND_CANCELLED);
     barge_in = 0;
     atomic_store(&streaming, 0);
-    proto->cancel();
+    if (run_gemini) gemini_cancel();
+    else proto->cancel();
     core_pipeline_finish();
     quiet_abort = 1;
 }
@@ -1910,10 +1929,11 @@ static void trigger(int touch, uint64_t from)
     /* A ringing timer stops only when told to: the button, "<wake word>, stop" (stop_word, core_transcript), Home
      * Assistant's media stop or "Stop ringing", any request with timer_stop_any.  The wake word alone puts it in the background, as on a stock Echo: the ring pauses while
      * the pipeline runs ("Alexa, how long is left on the pasta timer" while another rings) and goes on after it */
+    int want_gemini = !touch && gemini_handles_slot(kw_slot);
     if (touch && atomic_load(&alarm_on)) {
         core_alarm_stop("button");
         wake_cut_ms = mono_ms();
-    } else if ((state == THINKING || (touch && state == LISTENING)) && connected && proto->cancel) {
+    } else if ((state == THINKING || (touch && state == LISTENING)) && (run_gemini || (connected && proto->cancel))) {
         /* As the center button of a Voice PE: a misheard command is stopped before its tool calls run, not only its
          * reply.  Same message as ESPHome's voice_assistant.stop; Home Assistant cancels the run's task (the LLM, and
          * the tool calls it has not made yet).  The wake word does the same and then listens again, as during a reply,
@@ -1921,12 +1941,12 @@ static void trigger(int touch, uint64_t from)
         LOGT(LOG_REQUESTS, "%s: pipeline cancelled\n", touch ? "button" : "wake word");
         quiet_cancel();
         if (!touch && stopped_now()) LOGT(LOG_REQUESTS, "stop: came during the round, nothing started\n");
-        else if (!touch && state == IDLE && satellite_running && !core_muted()) {
+        else if (!touch && state == IDLE && (want_gemini || satellite_running) && !core_muted()) {
             wake_cut_ms = mono_ms();
             wake_sound_word();
             pipeline_start(from, PLUGIN_REQ_WAKE_WORD);
         }
-    } else if (!connected || !satellite_running || core_muted()) {
+    } else if (core_muted() || (!want_gemini && (!connected || !satellite_running))) {
         /* Nothing to talk to, or privacy latch on.  Without Home Assistant the Echo used to do nothing at all here: no
          * sound, no ring, no log line, so "it does not listen" during an HA restart or a lost link looked like a deaf
          * Echo and left nothing to find afterwards.  Unlike nothing said (core_no_speech, issue #48) something did fail
@@ -2062,10 +2082,10 @@ static void stop_word(const unsigned *gen)
          * carried out too (a media player elsewhere paused): the end of audio reaches Home Assistant before the abort,
          * and its STT may finish on what it has.  Without the end of audio only the abort goes out.  Wyoming has
          * no cancel: ended there, as before */
-        if (connected && proto->cancel) quiet_cancel();
+        if (run_gemini || (connected && proto->cancel)) quiet_cancel();
         else { req_ending(PLUGIN_REQEND_CANCELLED); barge_in = 0; core_pipeline_finish(); quiet_abort = 1; }
     } else {
-        int quiet = (state == LISTENING || own) && stop_ends && stop_heard() && connected && proto->cancel;
+        int quiet = (state == LISTENING || own) && stop_ends && stop_heard() && (run_gemini || (connected && proto->cancel));
         if (!ended && atomic_load(&music_on) && music_stop()) { paused = 1; LOGT(LOG_REQUESTS, "stop: music paused%s\n", quiet ? "" : ", the pipeline goes on"); }
         if (quiet) {                                            /* as the button: nothing of the run is carried out */
             LOGT(LOG_REQUESTS, "stop: listening ended\n");
@@ -2436,7 +2456,7 @@ static void mic_begin(uint64_t at)
     const int lg = log_on(LOG_REQUESTS);                /* one look for the line's pieces */
     if (lg) fprintf(stderr, "mic gain: talker %.1f dBFS, gain %+.1f dB", micgain_talker_db(&mic_gain), mic_gain.gain_db);
     if (lg && mic_denoise) fprintf(stderr, ", noise reduction %d dB", denoise_db[mic_denoise]);
-    micend_start(&mic_end, proto->end ? end_mode : MICEND_OFF, micgain_talker_db(&mic_gain), at, ring_speech);
+    micend_start(&mic_end, (proto->end || run_gemini) ? end_mode : MICEND_OFF, micgain_talker_db(&mic_gain), at, ring_speech);
     if (talker_from > at) mic_end.from = talker_from;   /* the wake word sent too: not the request's speech yet */
     mic_gain.talker_min_db = mic_end.mode ? mic_end.talker_db - micend_margin(mic_end.mode) : -1000;   /* nor the gain's */
     if (lg && mic_end.mode) fprintf(stderr, ", end heard here: %s", micend_names[mic_end.mode]);
@@ -2992,7 +3012,7 @@ static void on_wake(int slot, const char *keyword, uint64_t begin, uint64_t end)
     atomic_store(&wake_slot_heard, slot);
     { float db = 10 * log10f((ring_power(begin, end) + 1) / (32768.0f * 32768.0f));     /* the talker's level, for the gain */
       pthread_mutex_lock(&core_lock); atomic_fetch_add(&stopchk_gen, 1); keyword_db = db; heard_ms = last_wake_ms; kw_begin = begin; kw_end = end; kw_slot = slot; snprintf(wake_phrase, sizeof wake_phrase, "%s", wake_loaded[slot]); pthread_mutex_unlock(&core_lock); }
-    if (!arb_running()) { trigger(0, end); return; }
+    if (gemini_handles_slot(slot) || !arb_running()) { trigger(0, end); return; }
     pthread_mutex_lock(&core_lock); det_begin = begin; det_end = end; pthread_mutex_unlock(&core_lock);
     atomic_store(&det_pending, 1);                  /* the ring is the capture thread's */
 }
@@ -3154,7 +3174,8 @@ static void *playback_thread(void *arg)
             atomic_store(&tts_on, 0); playback_hint();
             pthread_mutex_lock(&core_lock);
             atomic_store(&flush_playback, 0);       /* under the lock: a wake word between would cut the next reply */
-            if (proto->played) proto->played();      /* also without a client: modules reset their state here */
+            if (run_gemini) gemini_played();
+            else if (proto->played) proto->played();      /* also without a client: modules reset their state here */
             if (wake_cut) wake_cut = 0;              /* cut for Home Assistant's wake word: its run is the request (core_remote_wake) */
             else core_pipeline_finish();
             pthread_mutex_unlock(&core_lock);
@@ -3913,6 +3934,32 @@ static void on_multi(int n)
     on_action();
 }
 
+/* Dedicated remote media buttons do not approve a pending setup, trigger the
+ * assistant or affect a call. They only control a registered music source. */
+static void on_remote_media(int cmd)
+{
+    pthread_mutex_lock(&core_lock);
+    int busy = state == LISTENING || state == THINKING;
+    pthread_mutex_unlock(&core_lock);
+    if (busy || call_claimed() != CALL_NOBODY || atomic_load(&alarm_on)) return;
+    if (cmd == 0) music_button(); else music_skip(cmd);
+}
+
+#ifdef MISTO_BUILD
+/* Only a new local-wake request may claim the remote microphone. Never let a
+ * remote press approve setup, unmute the Echo, or take an ongoing call. */
+static void on_remote_voice(int down)
+{
+    if (!down) { misto_remote_release(); return; }
+    pthread_mutex_lock(&core_lock);
+    int ok = core_local_wake && connected && satellite_running && state == IDLE &&
+             !atomic_load(&streaming) && !core_muted() && !atomic_load(&alarm_on) &&
+             call_claimed() == CALL_NOBODY;
+    pthread_mutex_unlock(&core_lock);
+    if (ok) misto_remote_begin();
+}
+#endif
+
 /* The action button held for a second (buttons.c; on the PC SIGURG): the settings page's wait for a copied plugin's
  * note (web.c W_NOTE) takes it if one is armed, and then it is not Home Assistant's "Button" hold as well: an
  * automation on action_hold must not run because somebody dismissed a note.  1: used up.  DOWN_MS: when the button
@@ -4117,6 +4164,7 @@ static void music_volume_write(void)
 
 int core_separate_volumes(int set)
 {
+    if (board.codename && !strcmp(board.codename, "misto")) return 0;
     if (set >= 0 && (set != 0) != vol_split) {
         /* on: each starts where everything was on the Echo's own speaker, so nothing jumps (levels after it, from
          * state/config or an import, then win: settings.c lists them later) */
@@ -4130,6 +4178,7 @@ int core_separate_volumes(int set)
 
 int core_even_volume(int set)
 {
+    if (board.codename && !strcmp(board.codename, "misto")) return 0;
     if (set >= 0 && (set != 0) != vol_even) {
         vol_even = set != 0;
         if (stream_owns_volume() || speaker_mode == SPEAKER_NONE) music_volume_keep();
@@ -4223,6 +4272,16 @@ static const char *own_volume_path(void)
 
 int core_volume(void)
 {
+    /* EchoRoot's wheel and audiod are authoritative. The Dot 2 curve and an
+     * old volume.music must not remap or restore the physical wheel's level. */
+    if (board.codename && !strcmp(board.codename, "misto") && volume < 0) {
+        vol_even = vol_split = 0;
+        volume = read_volume();
+        main_written = volume;  /* merely starting must not write the fallback to hardware */
+        tts_written = volume;
+        fprintf(stderr, "volume: EchoRoot native MainVolume %d\n", volume);
+        return volume;
+    }
     if (volume < 0) {                        /* whatever it was left at: in line now */
         /* volume.music only while state/config says the volumes are separate or the steps even (this may run before
          * settings_load): a hand edit or an older build (a fallback after an update) leaves the file behind with the
@@ -4277,6 +4336,8 @@ void core_speaker(int mode, int pct)
  * (ring.c; stock's otherwise, the two then look alike) */
 static void volume_led(int v, int assistant)
 {
+    /* EchoRoot/buttond owns the volume animation. Only sync the audio level. */
+    if (board.codename && !strcmp(board.codename, "misto")) return;
     char pat[32]; int step = v * board.volume_steps / 100 ? v * board.volume_steps / 100 : 1;
     if (assistant && ring_assistant_steps()) snprintf(pat, sizeof pat, "hassmic_assist_%02d", step);
     else snprintf(pat, sizeof pat, "volume_step-%02d", step);
@@ -4318,6 +4379,39 @@ int core_eq(int band)
     return eq[band];
 }
 
+#ifdef MISTO_BUILD
+/* Slider updates arrive with core_lock held. Only send the last profile in a
+ * burst, and never hold the capture thread up while LIPC waits for the DSP. */
+static char pending_eq[160];
+static unsigned eq_generation;
+static int eq_busy;
+static void *misto_eq_worker(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        char wanted[160], actual[160];
+        usleep(120000);
+        pthread_mutex_lock(&core_lock);
+        unsigned gen = eq_generation;
+        memcpy(wanted, pending_eq, sizeof wanted);
+        pthread_mutex_unlock(&core_lock);
+        afe_eq_set(wanted);
+        int ok = afe_eq_get(actual, sizeof actual) > 0 && !strcmp(wanted, actual);
+        pthread_mutex_lock(&core_lock);
+        if (gen != eq_generation) { pthread_mutex_unlock(&core_lock); continue; }
+        eq_busy = 0;
+        if (!ok) {
+            eq_read = 0;
+            memset(eq, 0, sizeof eq);
+            core_eq(0);
+            core_settings_changed();
+        }
+        pthread_mutex_unlock(&core_lock);
+        return NULL;
+    }
+}
+#endif
+
 void core_set_eq(int band, int db)
 {
     char json[160];
@@ -4325,7 +4419,24 @@ void core_set_eq(int band, int db)
     eq[band] = db < -6 ? -6 : db > 6 ? 6 : db;
     snprintf(json, sizeof json, "{\"bands\":[{\"name\":\"%s\",\"level\":%d},{\"name\":\"%s\",\"level\":%d},{\"name\":\"%s\",\"level\":%d}]}",
              eq_names[0], eq[0], eq_names[1], eq[1], eq_names[2], eq[2]);
+#ifdef MISTO_BUILD
+    snprintf(pending_eq, sizeof pending_eq, "%s", json);
+    eq_generation++;
+    if (!eq_busy) {
+        pthread_t worker;
+        if (pthread_create(&worker, NULL, misto_eq_worker, NULL)) {
+            eq_read = 0;
+            memset(eq, 0, sizeof eq);
+            core_eq(band);
+            fprintf(stderr, "misto: cannot start EQ worker\n");
+            return;
+        }
+        eq_busy = 1;
+        pthread_detach(worker);
+    }
+#else
     afe_eq_set(json);
+#endif
     fprintf(stderr, "equalizer: bass %d, mid %d, treble %d\n", eq[0], eq[1], eq[2]);
 }
 
@@ -4385,7 +4496,7 @@ int core_led_auto(int set)
     if (set >= 0 && set != led_auto) {
         if (!set) led_level = core_led_brightness(-1);
         led_auto = set;
-        if (use_led) ledq_run("-a", set ? "on" : "off");        /* off: the level stays where auto left it */
+        if (use_led && !board.led_auto_level) ledq_run("-a", set ? "on" : "off");        /* off: the level stays where auto left it */
         LOGT(LOG_LIGHTS, "LED brightness: %s\n", set ? "auto" : "fixed");
     }
     return led_auto;
@@ -4396,9 +4507,13 @@ int core_led_brightness(int set)
     if (set >= 0) {
         char n[8]; snprintf(n, sizeof n, "%d", set > 100 ? 100 : set);
         const char *args[] = { "-a", "off", "-b", n };
-        if (use_led) ledq_args(4, args);            /* queued with the ring's: levels ms apart land in the order sent */
+        if (use_led && !board.led_auto_level) ledq_args(4, args);            /* queued with the ring's: levels ms apart land in the order sent */
         led_auto = 0; led_level = atoi(n);
         LOGT(LOG_LIGHTS, "LED brightness: fixed at %d\n", led_level);
+    }
+    if (led_auto && board.led_auto_level) {
+        int level = board.led_auto_level();
+        if (level >= 0) return level;
     }
 #ifdef __ANDROID__
     char v[PROP_VALUE_MAX] = "";                   /* fixed: ours, the property may not have it yet (ledctrl queued) */
@@ -4505,10 +4620,24 @@ float core_lux(void)
     return NAN;
 }
 
+float core_light_reading(void)
+{
+    if (!board.light_sensor_adc) return core_lux();
+    const char *path = getenv("HASSMIC_LIGHT_ADC");  /* tests */
+    FILE *f = fopen(path ? path : board.light_sensor_adc, "r");
+    if (!f) return NAN;
+    unsigned value;
+    int parsed = fscanf(f, "%x", &value);
+    fclose(f);
+    return parsed == 1 && value <= 255 ? (float)value : NAN;
+}
+
 /* Auto brightness is stock's engine (ledcontroller, above), which only the LED ring has: the Echo Show's band
  * (ring_band.c) has a light sensor but nothing that follows it, so the switch is not offered there. */
 int core_led_has_auto(void)
 {
+    if (board.led_auto_level)
+        return board.led_auto_level() >= 0 && !isnan(core_light_reading());
     return ring_band_rows(-1) < 0 && !isnan(core_lux());
 }
 
@@ -4568,9 +4697,9 @@ static void fake_speaker(void)
     fclose(f);
 }
 
-static void on_volume(int dir)
+static void volume_step(int dir, int remote)
 {
-    if (!use_volume) return;
+    if (!use_volume && !remote) return;
     pthread_mutex_lock(&core_lock);
     /* separate volumes: what plays now, a Drop In call, a reply (not Home Assistant's media) or a ringing timer, else
      * the music; one that follows the music moves with it */
@@ -4585,6 +4714,9 @@ static void on_volume(int dir)
     sound_request(SND_VOLUME);
     pthread_mutex_unlock(&core_lock);
 }
+
+static void on_volume(int dir) { volume_step(dir, 0); }
+static void on_remote_volume(int dir) { volume_step(dir, 1); }
 
 static void *volume_led_thread(void *arg)
 {
@@ -4818,7 +4950,12 @@ static void *capture_thread(void *arg)
             }
             got_ms = 0;
         }
-        const void *pcm; int n = cap_read(&pcm);
+        const void *pcm = NULL; int n = cap_read(&pcm);
+#ifdef MISTO_BUILD
+        const void *physical_pcm = pcm;
+        static int remote_selected;
+        static int16_t remote_pcm[1024];
+#endif
         if (n > 0) got_ms = mono_ms();
         if (n < 0) { fprintf(stderr, "capture: fatal\n"); atomic_store(&quit, 1); break; }
         if (atomic_exchange(&button_pending, 0)) on_action();      /* SIGUSR2: action button, for tests on the PC */
@@ -4831,7 +4968,9 @@ static void *capture_thread(void *arg)
           if (t == 2) trigger(1, 0);
           else if (t == 1) {
               uint64_t b = ring_n > CAP_RATE ? ring_n - CAP_RATE * 6 / 10 : 0, e = ring_n > CAP_RATE ? ring_n - lag : ring_n;
-              pthread_mutex_lock(&core_lock); kw_begin = b; kw_end = e; kw_slot = 0;
+              const char *ws_env = getenv("HASSMIC_FAKE_WAKE_SLOT");
+              int fslot = ws_env && atoi(ws_env) == 1 ? 1 : 0;
+              pthread_mutex_lock(&core_lock); kw_begin = b; kw_end = e; kw_slot = fslot;
               if (getenv("HASSMIC_FAKE_KEYWORD")) keyword_db = 10 * log10f((ring_power(b, e) + 1) / (32768.0f * 32768.0f));   /* as on_wake: the tail is looked for */
               pthread_mutex_unlock(&core_lock);
               wake_clip(WAKECLIP_DETECTED, 0, e);
@@ -4844,6 +4983,23 @@ static void *capture_thread(void *arg)
             stop_keyword(0, ring_n > lag ? ring_n - lag : 0, scored, score, model);
         }
         if (n == 0) continue;
+#ifdef MISTO_BUILD
+        if (remote_selected && (!atomic_load(&streaming) || core_muted())) {
+            misto_remote_end(); remote_selected = 0; wake_reset();
+        }
+        if (!remote_selected && misto_remote_ready()) {
+            pthread_mutex_lock(&core_lock);
+            int ok = core_local_wake && connected && satellite_running && state == IDLE &&
+                     !atomic_load(&streaming) && !core_muted() && !atomic_load(&alarm_on) &&
+                     call_claimed() == CALL_NOBODY;
+            pthread_mutex_unlock(&core_lock);
+            if (ok) { trigger(1, 0); remote_selected = atomic_load(&streaming); }
+            if (!remote_selected) misto_remote_end();
+        }
+        if (remote_selected && n / 2 <= (int)(sizeof remote_pcm / sizeof *remote_pcm)) {
+            misto_remote_take(remote_pcm, (size_t)n / 2); pcm = remote_pcm;
+        }
+#endif
         atomic_fetch_add(&cap_bytes, n);
         tx_credit_ns += (long long)(n / 2) * 1000000000LL / CAP_RATE / 2;     /* tx_pump's share: half of this block */
         if (tx_credit_ns > TX_BURST_NS) tx_credit_ns = TX_BURST_NS;
@@ -4863,7 +5019,23 @@ static void *capture_thread(void *arg)
         if (dump) fwrite(pcm, 1, n, dump);
 
         if (core_local_wake && atomic_exchange(&wake_switch, 0)) wake_load();     /* another wake word, engine or model */
-        if (core_local_wake) { ring_put(pcm, n / 2); wake_feed(pcm, n / 2); wakeclip_feed(ring, RING_SAMPLES, ring_n); stop_check_feed(); }
+        if (core_local_wake) {
+            ring_put(pcm, n / 2);
+#ifdef MISTO_BUILD
+            /* The ring keeps advancing during push-to-talk. Keep all detectors
+             * on that clock without letting the remote trigger a wake word. */
+            if (remote_selected) {
+                static const int16_t silence[1024];
+                for (size_t left = n / 2; left; ) {
+                    size_t k = left < 1024 ? left : 1024;
+                    wake_feed(silence, k);
+                    left -= k;
+                }
+            } else
+#endif
+                wake_feed(pcm, n / 2);
+            wakeclip_feed(ring, RING_SAMPLES, ring_n); stop_check_feed();
+        }
         if (atomic_load(&sound_want) != sound_running) {           /* Home Assistant switched sound detection */
             if (!sound_running) {
                 const char *types[SOUND_MAP]; for (int i = 0; i < SOUND_MAP; i++) types[i] = sound_map[i].amazon;
@@ -4879,11 +5051,23 @@ static void *capture_thread(void *arg)
                 }
             } else { sound_close(); sound_running = 0; }
         }
-        if (sound_running) sound_feed(pcm, n / 2);
+        if (sound_running) {
+#ifdef MISTO_BUILD
+            sound_feed(physical_pcm, n / 2);
+#else
+            sound_feed(pcm, n / 2);
+#endif
+        }
         if (atomic_load(&in_call)) {                  /* a call: it gets the mic as the pipeline does; muted, silence */
             static int16_t zeros[1024];
             int own = core_own_sound();             /* our own sounds and replies: not for the other side */
-            if (!core_muted()) call_mic(pcm, n / 2, own);
+            if (!core_muted()) {
+#ifdef MISTO_BUILD
+                call_mic(physical_pcm, n / 2, own);
+#else
+                call_mic(pcm, n / 2, own);
+#endif
+            }
             else for (size_t k = n / 2; k; ) { size_t m = k < 1024 ? k : 1024; call_mic(zeros, m, 0); k -= m; }
         }
         whisper_at = 0;
@@ -4891,7 +5075,7 @@ static void *capture_thread(void *arg)
             align_ahead();                              /* outside the lock: it takes up to ~0.1 s on an Echo */
             pthread_mutex_lock(&core_lock);
             uint64_t at = cap_clock() - n / 2;
-            if (atomic_load(&streaming) && connected) {
+            if (atomic_load(&streaming) && (connected || run_gemini)) {
                 if (!replay_from) {
                     if (!core_local_wake) send_mic(pcm, n / 2, at);     /* -w remote: no ring */
                     else { if (!tx_on) { tx_on = 1; tx_pos = at; } tx_pump(n / 2); }
@@ -5095,7 +5279,9 @@ int main(int argc, char **argv)
                                                      * an NTP server's: sntp.c, unauthenticated) */
     sources_load();                                 /* the owner's servers and keys (Sources): before the plugins and updates */
     signal(SIGPIPE, SIG_IGN); signal(SIGCHLD, SIG_IGN); signal(SIGUSR1, on_usr1); signal(SIGUSR2, on_usr2); signal(SIGHUP, on_hup); signal(SIGTTIN, on_ttin); signal(SIGTTOU, on_ttou); signal(SIGWINCH, on_winch); signal(SIGURG, on_urg);
-    if (access("/system/bin/ledctrl", X_OK) && !getenv("HASSMIC_FAKE_LED")) use_led = 0;
+    if (board.codename && !strcmp(board.codename, "misto")) {
+        if (!use_led) setenv("MISTO_RING_DISABLE", "1", 1);
+    } else if (access("/system/bin/ledctrl", X_OK) && !getenv("HASSMIC_FAKE_LED")) use_led = 0;
     ledq_start(use_led ? "/system/bin/ledctrl" : NULL, getenv("HASSMIC_FAKE_LED"), child_ids, LEDQ_TIMEOUT_MS);
     { char rows[8];                                 /* the band's height before it starts (a preset's too): else the
                                                      * default 10 px came up first, and with "Light band" 0 the apps were
@@ -5108,6 +5294,7 @@ int main(int argc, char **argv)
     term_start();                       /* (after ringlive_start and segclock_start: their SIGTERM handlers are the ones before ours) */
     rd_start();                         /* designs asked for before this start: still installing, or back */
     screen_start();                                 /* a model with a screen: its UI process (screen.h) */
+    display_start();                              /* the clock display's dots (display.h), the settings' after */
     /* Wi-Fi motion for the screen ("Motion keeps the screen on", "... wakes"): its changes to the UI as they come, not at
        the band's next look; the poller from here, whatever the protocol (proto_esphome.c starts it only with Home
        Assistant's first link, and Wyoming never did) */
@@ -5200,7 +5387,13 @@ int main(int argc, char **argv)
     pthread_create(&ear_t, NULL, earcon_thread, NULL);
     { pthread_t vol_t; pthread_create(&vol_t, NULL, volume_led_thread, NULL); pthread_detach(vol_t); }
 
-    static const struct button_handler buttons = { on_action, on_mute, on_volume, on_pair, on_hold, button_event, on_multi, on_held };
+    static const struct button_handler buttons = { on_action, on_mute, on_volume, on_pair, on_hold, button_event, on_multi, on_held, on_remote_media, on_remote_volume,
+#ifdef MISTO_BUILD
+        on_remote_voice
+#else
+        NULL
+#endif
+    };
     if (buttons_start(input, &buttons) < 0) fprintf(stderr, "buttons: %s not available\n", input);
     /* The latch is no press at start: on the Echo Show 8 it comes up on (the mics are cut, stock's system server plays
      * its privacy sound) and it lets go by itself 20-80 s after power on (nothing in userspace writes it).  hassmic,
@@ -5220,9 +5413,11 @@ int main(int argc, char **argv)
     wakeclip_start();                                   /* its folder tidied before its setting can switch it on */
     { char p[512]; state_file(p, sizeof p, "score_quiet"); scorebias_load(p); }    /* the quiet rooms (scorebias.h) */
     pthread_mutex_lock(&core_lock); core_timer_sound_default(); settings_load(); settings_preset(); pthread_mutex_unlock(&core_lock);    /* whatever the protocol */
+    if (board.led_brightness_start) board.led_brightness_start();
     pthread_mutex_lock(&core_lock); core_volume(); tell_plugins(); pthread_mutex_unlock(&core_lock);      /* what plugins are told at their READY (plugin.c) */
     ringlive_begin();                   /* the mute and the Echo's own patterns known: what the last run left lit, dark */
     davs_start();                                             /* Amazon login for artifact downloads (settings page) */
+    gemini_start();                                           /* Gemini Live API (hybrid dual wake word routing) */
     radio_start();                      /* Thread and Zigbee: what root runs forwarded to Home Assistant (radio.c) */
     static const struct web_hooks web_hooks = { web_attention, web_approved };
     if (core_web_port && web_start(core_web_port, &web_hooks)) { fprintf(stderr, "web: not available\n"); core_web_port = 0; }
@@ -5260,6 +5455,7 @@ int main(int argc, char **argv)
     if (core_local_wake) wake_close(-1);
     segclock_shutdown();                /* the clock dark, its module brightness back to full */
     ringlive_shutdown();                /* the live ring's frame dark, if it showed */
+    display_shutdown();                /* the clock display's dots off, if it showed */
     ledq_wait(1000);                    /* the Echo Dot 5: that is an unset in ledq's queue, run before we end */
     return 1;
 }
