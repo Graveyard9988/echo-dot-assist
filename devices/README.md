@@ -1,5 +1,9 @@
 # Echo models
 
+[Fork compatibility and validation](../docs/FORK.md#choose-the-correct-device) · [فارسی](../docs/FORK.fa.md)
+
+The [first-generation Echo on EchoRoot](misto/README.md) uses a separate Linux port. The Android profile and adb instructions below apply to the Android models.
+
 The daemon, the protocols, the boot logic and the firewall are the same on every Echo. What differs between models is
 kept here, one directory per model, named after Amazon's codename (the first part of `ro.product.device`). The build and
 every script pick the model's directory by `DEVICE`. The scripts that use adb ask the connected Echo which model it is
@@ -10,7 +14,7 @@ and refuse a mismatch. Every Echo on Fire OS or Vega OS, with or without a direc
 | Echo Dot 3rd gen (2018), D9N29T | [`donut`](donut/README.md) | `donut_puffin` | supported, firmware 6574.1 (NS65741) only |
 | Echo Dot 2nd gen (2016), RS03QR | [`biscuit`](biscuit/README.md) | `biscuit_puffin` (OTA metadata) | tested on a real Echo Dot 2; guided setup; some on-device values still marked "verify" |
 | Echo 2nd gen (2017) | [`radar`](radar/README.md) | `radar_puffin` (OTA metadata) | in preparation: builds, Pryon verified under qemu against its own ALEXA model; unlock files staged; on-device values to check |
-| Echo Dot 3rd gen refresh (2019–2020), C78MP8 | `crumpet` | `crumpet`? (OTA metadata; fastboot says `CRUMPET`) | not started: `kamakiri-donut` does not apply |
+| Echo Dot 3rd gen refresh (2019–2020), C78MP8 | [`crumpet`](crumpet/README.md) | `crumpet` (profile) | preliminary hardware definitions only. No validated install or recovery route |
 | Echo Dot 3rd gen with clock, 36EBT3 | `doebrite` | ? | not started; thought to be `crumpet` hardware plus the clock display |
 | Echo Show 5 1st gen (2019), H23K37 | [`checkers`](checkers/README.md) | `checkers` | builds; worked out from the firmware (same 6574.1 as donut, full Android, no mixer: OpenSL ES backend); unlock public (amonet-checkers, TWRP); install (`INSTALL=boot`) and guided setup tried on one Echo Show; the ring as a band along the bottom of the screen (`ring_band.c`) |
 | Echo Show 8 1st gen (2019), C7H6N3 | [`crown`](crown/README.md) | `crown` | builds; the same platform as checkers (MT8163, Fire OS 6.5.7.0 NS6570); unlock public (amonet-crown); installed (`INSTALL=boot`) and running on one Echo Show 8: voice, buttons, mute latch, the band, Bluetooth, Wi-Fi motion; Amazon downloads work (DHA version 2); guided setup tried on one Echo Show 8 |

@@ -2,6 +2,16 @@
 
 What changed for people using the Echo, newest first. Details and measurements are in [PLAN.md](PLAN.md).
 
+## 2026-12-26 — Graveyard9988 integration branch
+
+[Combined source](https://github.com/Graveyard9988/echo-dot-assist/commit/aee26f9e14f63711b4b03e3bf69ebb6a2cb481d8) · [Compatibility and test limits](docs/FORK.md) · [راهنمای فارسی](docs/FORK.fa.md)
+
+- Brownie retries a service copy after a malformed LED table. Ganache prevents a second display writer during a pending shutdown.
+- Cheesecake adds a matrix clock and Home Assistant text action. Ganache and Cheesecake include the stock reset service.
+- Rook adds Android 5.1 support. The experimental Misto port follows the current playback and ring interfaces. Crumpet has preliminary definitions.
+- One local wake word can route to Gemini Live. The option starts disabled. ESPHome announcements and media accept native FLAC.
+- Android satellite startup stops KSM scanning when the kernel exposes the control.
+
 ## 2026-12-25 — Echo Dot 4 with clock: hassmic drives the clock display
 
 - **The clock display of the Echo Dot 4 with clock (`ganache`) is driven by hassmic again** (`segclock.c`, ported

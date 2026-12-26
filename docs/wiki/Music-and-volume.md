@@ -4,6 +4,8 @@ How the Echo plays music, how loud it plays everything, and how it fetches what 
 Playing *on* a Bluetooth speaker has [a page of its own](Bluetooth-speaker.md), and so do
 [Drop In](Drop-In.md) and [phone calls](Phone-calls.md).
 
+**FLAC on this branch.** The ESPHome announcement and media paths accept native FLAC with one or two channels, including streamed alarms. For a silent alarm, try a short mono file at a URL the Echo can fetch without a browser login. Check the log for `media: FLAC` or `unsupported FLAC`. Ogg and multichannel FLAC are rejected. An ID3 tag and a large seek table are covered by the playback tests.
+
 > [!TIP]
 > **The short version.** Music Assistant finds the Echo by itself and, with Home Assistant 2026.11 and Music
 > Assistant 2.10.9 or later, sets it up by itself too. Phones play on it over Bluetooth once you switch on Home

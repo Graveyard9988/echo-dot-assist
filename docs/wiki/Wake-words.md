@@ -93,8 +93,7 @@ real-time voice conversation:
      `Aoede`, `Zephyr`, `Leda`, `Orus`), or **System instructions**.
    - Select **Save**.
 
-The Gemini wake word works even if Home Assistant is disconnected. To disable it or erase the stored key, use
-**Remove key** on the same card.
+The Gemini wake word can work while Home Assistant is disconnected, provided the Echo has internet access. To pause without deleting the key, open **Configure…**, clear **Enable Gemini Live** and save. To delete the stored credential, select **Remove key**. If the key was disclosed, revoke it with the provider too.
 
 ## Home Assistant listens for the wake word
 

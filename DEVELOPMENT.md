@@ -1,5 +1,7 @@
 # Development
 
+For this branch, see the [reproduction commands and results](docs/FORK.md#reproduce-the-checks). The Android matrix uses device-specific stand-ins. [Misto](devices/misto/README.md#build) has its own Linux target and [Crumpet](devices/crumpet/README.md) lacks a verified stub set.
+
 For users: [README.md](README.md). Progress, open issues and every measurement: [PLAN.md](PLAN.md). User-visible
 changes by date: [CHANGELOG.md](CHANGELOG.md). Reverse-engineering notes: [docs/](docs/).
 

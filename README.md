@@ -1,5 +1,9 @@
 # echo-dot-assist
 
+**Graveyard9988 integration branch** · [راهنمای فارسی](docs/FORK.fa.md) · [Device and feature guide](docs/FORK.md) · [Build checks](docs/FORK.md#reproduce-the-checks) · [Nine upstream contributions](docs/FORK.md#source-changes)
+
+This branch combines the two Dot 4 ports with Echo Spot, EchoRoot and Dot 5 clock work, initial Dot 3 Refresh definitions, FLAC playback, optional Gemini Live and a KSM startup change. Read the model notes before choosing an image. The upstream release links below may point to builds without these changes.
+
 > **Vibe-coded:** the Echo 1 / EchoRoot port on this branch was developed with AI
 > assistance and is experimental. See the [Echo 1 installation guide and port status](devices/misto/README.md).
 
@@ -39,8 +43,7 @@ as an ESPHome device, with no YAML and no add-on.
 | 🚧 | Echo Dot 4th gen with clock (2020) | B7W644 | [`ganache`](devices/ganache/README.md) | open the case, solder USB to test pads; `firebreak unlock --device ganache --overlay hassmic-ganache-overlay.zip` roots it with this port on it, nothing to build — runs on one unit (2026-12-22, Fire OS 8349), Home Assistant connected, wake word "Alexa" and a voice turn working; the clock display is driven by hassmic's `segclock.c` (runs on that unit since 2026-12-25); `stock` and the other five builds not run yet, no guided setup |
 | 🚧 | Echo 4th gen (2020)          | L4S3RE | [`laser`](devices/laser/README.md)       | open the case, solder USB to test pads; as the Echo Dot 5: `firebreak unlock --device laser --overlay`, nothing to build; the port runs on one Echo 4 — put there by the route gamer-firebreak had before, and rooted again by this route with the layer on 2026-12-17, from which the port ran and reached Home Assistant; voice not yet asked of the layer's copy, and there is no guided setup; Thread and Zigbee radio |
 
-Each model needs exactly the firmware its page names (`donut`: Fire OS 6574.1 only). A Dot 3 from 2019–2020 (C78MP8) or
-with a clock (36EBT3) is another model, and not supported. Every other Echo, and which are being worked on:
+Each model needs exactly the firmware its page names (`donut`: Fire OS 6574.1 only). The [C78MP8 Refresh](devices/crumpet/README.md) has preliminary definitions only. Neither it nor the 36EBT3 clock model can use the D9N29T installer. Every other Echo, and which are being worked on:
 [all models](devices/MODELS.md); how to add one: [`devices/`](devices/README.md).
 ✅ works, tried on one Echo of that model · 🧪 untested: builds and installs on paper, never run on a device · 🚧 works, but manual install only (no guided setup)
 
@@ -57,7 +60,7 @@ with a clock (36EBT3) is another model, and not supported. Every other Echo, and
 
 |                                         | Stock Alexa                    | With hassmic                                          |
 |-----------------------------------------|--------------------------------|-------------------------------------------------------|
-| Voice assistant                         | Alexa, in Amazon's cloud       | Home Assistant Assist                                 |
+| Voice assistant                         | Alexa, in Amazon's cloud       | Home Assistant Assist plus optional [Gemini Live](docs/wiki/Wake-words.md#using-gemini-live-on-one-wake-word) |
 | Hears you across the room, over music   | ✅                             | ✅ the same front end                                 |
 | Wake words                              | Alexa, Echo, Computer, …       | the same, or [any microWakeWord or openWakeWord model](https://github.com/Gamer92000/echo-dot-assist/wiki/Wake-words) |
 | Only the nearest Echo answers           | ✅ decided in the cloud        | ✅ decided on your network                            |
@@ -247,7 +250,9 @@ More symptoms and their answers, and why some things cannot be fixed for good:
 
 ## Security
 
-No cloud: the firewall lets Amazon's programs reach only your local network, and firmware updates never get out. The
+**Gemini Live is optional and off by default.** Enabling it sends microphone audio from the chosen wake word directly to Google. Review [routing and key removal](docs/FORK.md#two-assistants-on-one-echo) before enabling it.
+
+On the Android satellite, the firewall restricts Amazon's daemons and blocks stock firmware updates. The
 link to Home Assistant is encrypted with a key Home Assistant sets; until you add the Echo, anyone on the network can connect.
 The settings page lets in only browsers you approved with the action button. adb is closed over Wi-Fi. Updates
 install only with a valid signature. The whole model, including what it does not protect against:

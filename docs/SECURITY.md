@@ -3,6 +3,12 @@
 What protects an Echo running hassmic, and where that ends. Nobody has audited any of it; see the caution in the
 [README](../README.md).
 
+## Optional Gemini Live on this branch
+
+By default Gemini routing is off. Enabling it sends the selected wake word's turn audio and configured system instructions directly to Google over a secure WebSocket. The Android firewall rules for Amazon daemons do not prevent this connection by hassmic. The second assistant can operate while Home Assistant is disconnected.
+
+The settings page seals the key for the device. The daemon stores it in `state/gemini` with mode `0600`. File permissions limit access but do not encrypt the file. Treat a raw state backup as sensitive. Disabling routing retains the key. **Remove key** removes the local credential. Revoke an exposed key separately at the provider. Keep `HASSMIC_GEMINI_URL` unset on deployed devices. It overrides the endpoint for tests and can select an unencrypted WebSocket.
+
 ## Network
 
 | Direction | What gets through |
